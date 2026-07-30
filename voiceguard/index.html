@@ -531,6 +531,7 @@ function measureVolume(){
       sum += v * v;
     }
     const rms = Math.sqrt(sum / data.length);           // 0~1
+    const db = 20 * Math.log10(Math.max(rms, 0.0001));  // dBFS, 무음 -80dB ~ 최대 0dB
     state.volAvg = state.volAvg * 0.95 + rms * 0.05;    // 이동평균
     const spike = rms > 0.12 && rms > state.volAvg * 1.8;
     if(spike) state.lastSpike = true;
@@ -539,7 +540,7 @@ function measureVolume(){
     const fill = document.getElementById('volFill');
     fill.style.width = pct + '%';
     fill.style.background = spike ? 'var(--lv2)' : pct > 55 ? 'var(--lv1)' : 'var(--lv0)';
-    document.getElementById('volDb').textContent = 'RMS ' + rms.toFixed(3);
+    document.getElementById('volDb').textContent = db.toFixed(1) + ' dB';
     document.getElementById('spikeFlag').classList.toggle('on', spike);
     volRAF = requestAnimationFrame(tick);
   };
@@ -567,6 +568,9 @@ function resetAll(){
   const ibtn = document.getElementById('interruptBtn');
   ibtn.textContent = '🗣 다음 발화에 "말끊김" 반영';
   ibtn.disabled = false;
+  document.getElementById('rateVal').textContent = '발화속도 –';
+  document.getElementById('rateFlag').classList.remove('on');
+  uttStartTimes = {};
   renderGauge();
 }
 
