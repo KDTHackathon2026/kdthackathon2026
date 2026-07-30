@@ -63,6 +63,8 @@
   .vol-label{display:flex; justify-content:space-between; font-size:12.5px; color:var(--muted); margin-top:6px;}
   .spike-flag{color:var(--lv2); font-weight:700; visibility:hidden;}
   .spike-flag.on{visibility:visible;}
+  .rate-flag{color:var(--lv1); font-weight:700; visibility:hidden;}
+  .rate-flag.on{visibility:visible;}
 
   /* 메타 */
   .meta-row{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;}
@@ -103,6 +105,8 @@
   .tag.harass{background:var(--lv3-bg); color:var(--lv3);}
   .tag.press{background:#E8EEF9; color:var(--accent);}
   .tag.vol{background:var(--lv2-bg); color:var(--lv2);}
+  .tag.rate{background:var(--lv1-bg); color:var(--lv1);}
+  .tag.interrupt{background:var(--lv2-bg); color:var(--lv2);}
   mark{background:transparent; color:var(--lv3); font-weight:700; text-decoration:underline; text-underline-offset:2px;}
   .empty{color:var(--muted); font-size:13.5px; text-align:center; padding:24px 0;}
 
@@ -171,6 +175,10 @@
         <span id="volDb">–</span>
         <span class="spike-flag" id="spikeFlag">⚠ 음량 급증 감지</span>
       </div>
+      <div class="vol-label">
+        <span id="rateVal">발화속도 –</span>
+        <span class="rate-flag" id="rateFlag">⚠ 발화속도 급증</span>
+      </div>
     </div>
 
     <div class="card">
@@ -183,6 +191,7 @@
           <option value="15">3회 이상</option>
         </select>
       </div>
+      <button class="sc-btn" id="interruptBtn" onclick="flagInterrupt()" style="width:100%; justify-content:center; margin-bottom:4px;">🗣 다음 발화에 "말끊김" 반영</button>
       <button class="reset-btn" onclick="resetAll()">세션 초기화</button>
     </div>
   </div>
@@ -236,7 +245,7 @@ const LEXICON = {
 /* ── 2. 점수 엔진 ──────────────────────────────── */
 const state = {
   score: 0, level: 0, uttCount: 0, metaBase: 0,
-  mic: false, volAvg: 0, lastSpike: false, scenarioTimer: null
+  mic: false, volAvg: 0, lastSpike: false, scenarioTimer: null, interruptFlag: false
 };
 const LEVELS = [
   {name:'정상', min:0,  color:'var(--lv0)', bg:'var(--lv0-bg)', action:'평상 응대 유지'},
@@ -247,6 +256,7 @@ const LEVELS = [
 const HYSTERESIS = 5;      // 하향 전환 시 여유폭
 const DECAY = 0.88;        // 발화마다 누적 점수 감쇠
 const PERIODIC_TRIGGER = 6;// N발화마다 정기 LLM 평가
+const RATE_THRESHOLD = 6.5;// 음절/초 — 이 이상이면 발화속도 급증으로 판단
 
 function analyzeUtterance(text){
   const hits = [];
@@ -285,6 +295,18 @@ function processUtterance(text, opts = {}){
   const {uttScore, hits, hardHit, marked} = analyzeUtterance(text);
   let bonus = 0;
   if(opts.volSpike){ bonus += 3; hits.push({key:'vol', label:'음량 급증', count:1}); }
+  if(opts.rate && opts.rate >= RATE_THRESHOLD){
+    bonus += 3;
+    hits.push({key:'rate', label:`발화속도 급증 (${opts.rate.toFixed(1)}음절/초)`, count:1});
+  }
+  if(state.interruptFlag){
+    bonus += 3;
+    hits.push({key:'interrupt', label:'말끊김', count:1});
+    state.interruptFlag = false;
+    const btn = document.getElementById('interruptBtn');
+    btn.textContent = '🗣 다음 발화에 "말끊김" 반영';
+    btn.disabled = false;
+  }
 
   // 누적: 감쇠 + 신규 점수 + 메타 베이스라인 반영
   state.score = Math.min(100, Math.max(state.metaBase,
@@ -397,6 +419,14 @@ const SCENARIOS = {
   ]
 };
 
+function flagInterrupt(){
+  state.interruptFlag = true;
+  const btn = document.getElementById('interruptBtn');
+  btn.textContent = '⏳ 다음 발화 대기 중...';
+  btn.disabled = true;
+  logEvent('말끊김(끼어들기) 신호 예약 — 다음 발화에 반영됩니다');
+}
+
 function playScenario(name){
   if(state.scenarioTimer) clearInterval(state.scenarioTimer);
   const lines = [...SCENARIOS[name]];
@@ -410,6 +440,12 @@ function playScenario(name){
 
 /* ── 5. 마이크: Web Speech API + 음량 측정 ───────── */
 let recognition = null, audioCtx = null, analyser = null, volRAF = null, mediaStream = null;
+let uttStartTimes = {};
+
+function updateRateDisplay(rate){
+  document.getElementById('rateVal').textContent = `발화속도 ${rate.toFixed(1)} 음절/초`;
+  document.getElementById('rateFlag').classList.toggle('on', rate >= RATE_THRESHOLD);
+}
 
 function toggleMic(){
   state.mic ? stopMic() : startMic();
@@ -440,9 +476,17 @@ async function startMic(){
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.onresult = (e) => {
+    const now = performance.now();
     for(let i = e.resultIndex; i < e.results.length; i++){
+      if(uttStartTimes[i] === undefined) uttStartTimes[i] = now;
       if(e.results[i].isFinal){
-        processUtterance(e.results[i][0].transcript, {volSpike: state.lastSpike});
+        const transcript = e.results[i][0].transcript;
+        const durationSec = Math.max(0.3, (now - uttStartTimes[i]) / 1000);
+        const syllables = (transcript.match(/[가-힣]/g) || []).length;
+        const rate = syllables / durationSec;
+        delete uttStartTimes[i];
+        updateRateDisplay(rate);
+        processUtterance(transcript, {volSpike: state.lastSpike, rate});
         state.lastSpike = false;
       }
     }
@@ -465,8 +509,11 @@ function stopMic(){
   if(mediaStream) mediaStream.getTracks().forEach(t => t.stop());
   if(audioCtx) audioCtx.close();
   audioCtx = analyser = mediaStream = null;
+  uttStartTimes = {};
   document.getElementById('volFill').style.width = '0%';
   document.getElementById('volDb').textContent = '–';
+  document.getElementById('rateVal').textContent = '발화속도 –';
+  document.getElementById('rateFlag').classList.remove('on');
   const btn = document.getElementById('micBtn');
   btn.textContent = '🎙 마이크 시작';
   btn.classList.remove('rec');
@@ -513,9 +560,13 @@ function onMetaChange(){
 function resetAll(){
   if(state.scenarioTimer) clearInterval(state.scenarioTimer);
   state.score = 0; state.level = 0; state.uttCount = 0; state.scenarioTimer = null;
+  state.interruptFlag = false;
   state.metaBase = Number(document.getElementById('repeatSel').value);
   document.getElementById('uttLog').innerHTML = '<div class="empty">아직 발화가 없습니다. 마이크를 켜거나 아래에 문장을 입력해 보세요.</div>';
   document.getElementById('evtLog').innerHTML = '<div class="empty">트리거 이벤트가 여기에 표시됩니다.</div>';
+  const ibtn = document.getElementById('interruptBtn');
+  ibtn.textContent = '🗣 다음 발화에 "말끊김" 반영';
+  ibtn.disabled = false;
   renderGauge();
 }
 
