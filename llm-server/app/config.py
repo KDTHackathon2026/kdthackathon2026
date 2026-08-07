@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # 세션
     context_window_utterances: int = 30
 
+    # 위험도가 이 값 이상이면 assessment에 전화중단 플래그(call_interrupt) 활성화
+    call_interrupt_threshold: int = 90
+
 
 @lru_cache
 def get_settings() -> Settings:

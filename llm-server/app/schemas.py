@@ -86,6 +86,7 @@ class RiskResult(BaseModel):
     level: int                 # 0~3
     level_name: str            # 정상/주의/경고/위험
     recommended_action: str
+    call_interrupt: bool = False  # score >= CALL_INTERRUPT_THRESHOLD 시 전화중단 플래그
 
 
 class ResponseScript(BaseModel):

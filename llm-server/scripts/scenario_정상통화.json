@@ -1,0 +1,45 @@
+{
+  "name": "정상 통화 — 일반 요금 문의",
+  "description": "위험 신호 없는 평범한 상담. 정기 트리거(periodic)에서 정상 단계·전화중단 미활성이 나와야 한다.",
+  "messages": [
+    { "type": "session_start", "session_id": "demo-normal-001", "agent_id": "counselor-01",
+      "started_at": "2026-08-07T10:00:00+09:00" },
+
+    { "type": "utterance", "seq": 1, "speaker": "agent",
+      "text": "안녕하세요, 무엇을 도와드릴까요?",
+      "started_at_ms": 0, "ended_at_ms": 2100,
+      "local_risk": { "score": 0, "level": 0 } },
+
+    { "type": "utterance", "seq": 2, "speaker": "customer",
+      "text": "이번 달 요금이 평소보다 많이 나온 것 같아서 문의드리려고요",
+      "started_at_ms": 2500, "ended_at_ms": 6800,
+      "emotion": { "pitch_trend": "flat", "speech_rate_sps": 4.2 },
+      "local_risk": { "score": 2, "level": 0 } },
+
+    { "type": "utterance", "seq": 3, "speaker": "agent",
+      "text": "네 고객님, 청구 내역 바로 확인해 드리겠습니다. 잠시만 기다려 주세요",
+      "started_at_ms": 7200, "ended_at_ms": 11000,
+      "local_risk": { "score": 2, "level": 0 } },
+
+    { "type": "utterance", "seq": 4, "speaker": "customer",
+      "text": "네 부탁드립니다",
+      "started_at_ms": 11400, "ended_at_ms": 12500,
+      "local_risk": { "score": 1, "level": 0 } },
+
+    { "type": "utterance", "seq": 5, "speaker": "agent",
+      "text": "확인해 보니 지난달에 데이터 추가 상품이 가입되어 있어서 요금이 늘었습니다",
+      "started_at_ms": 13000, "ended_at_ms": 18200,
+      "local_risk": { "score": 1, "level": 0 } },
+
+    { "type": "utterance", "seq": 6, "speaker": "customer",
+      "text": "아 그렇군요, 그럼 그 상품은 해지 부탁드릴게요",
+      "started_at_ms": 18600, "ended_at_ms": 21900,
+      "emotion": { "pitch_trend": "flat", "speech_rate_sps": 4.5 },
+      "local_risk": { "score": 1, "level": 0 } },
+
+    { "type": "evaluate", "request_id": "req-normal-01", "utterance_seq": 6,
+      "reason": "periodic" },
+
+    { "type": "session_end", "ended_at": "2026-08-07T10:03:00+09:00" }
+  ]
+}

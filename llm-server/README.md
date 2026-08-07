@@ -53,6 +53,19 @@ pytest tests/ -v
 
 mock 공급자로 WebSocket 왕복(세션 시작 → 발화 누적 → 평가 요청 → assessment 수신)을 검증한다.
 
+### 시나리오 기능 테스트 (서버 기동 상태에서)
+
+```bash
+python scripts/test_client.py scripts/scenario_정상통화.json
+python scripts/test_client.py scripts/scenario_악성통화.json
+```
+
+시나리오 JSON의 메시지(발화·트리거)를 순서대로 재생하고 assessment 응답을 출력한다.
+악성 시나리오는 트리거 3종(periodic → score_threshold → hard_keyword)이 순서대로 발생하며,
+마지막 평가에서 전화중단 플래그(`call_interrupt=true`)까지 확인된다. `test_client.py`는
+러스트 클라이언트가 구현할 왕복 흐름의 레퍼런스도 겸한다. 메시지 형식은
+`docs/메시지정의서.md` 참고.
+
 ## 지식문서(RAG) 교체
 
 `knowledge/risk_criteria.md`(위험도 판단 기준), `knowledge/response_guidelines.md`(단계별 대응

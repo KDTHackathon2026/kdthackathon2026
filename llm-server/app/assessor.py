@@ -94,6 +94,7 @@ class Assessor:
                 level=level.index,
                 level_name=level.name,
                 recommended_action=level.recommended_action,
+                call_interrupt=score >= self._settings.call_interrupt_threshold,
             ),
             rationale=str(data.get("rationale", "")),
             response_script=ResponseScript(
