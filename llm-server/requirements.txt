@@ -1,0 +1,15 @@
+fastapi>=0.111
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+chromadb>=0.5
+websockets>=12.0
+httpx>=0.27
+
+# 테스트
+pytest>=8.0
+pytest-asyncio>=0.23
+
+# LLM 공급자 확정 시 선택 설치
+# anthropic>=0.34
+# openai>=1.40

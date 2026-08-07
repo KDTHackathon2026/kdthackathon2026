@@ -1,0 +1,22 @@
+services:
+  llm-server:
+    build: .
+    container_name: voiceguard-llm-server
+    ports:
+      - "8400:8400"
+    # .env가 있으면 LLM_PROVIDER·API 키 등을 주입 (없어도 mock으로 기동)
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CHROMA_DIR: /data/chroma
+      KNOWLEDGE_DIR: /app/knowledge
+    volumes:
+      # RAG 인덱스 영속화 — 컨테이너를 지워도 인덱스 유지
+      - chroma-data:/data/chroma
+      # 지식문서를 호스트에서 바로 교체 가능하게 마운트 (교체 후 POST /rag/reindex)
+      - ./knowledge:/app/knowledge:ro
+    restart: unless-stopped
+
+volumes:
+  chroma-data:
