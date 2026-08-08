@@ -13,9 +13,13 @@ def create_provider(settings: Settings) -> LLMProvider:
     if p == "anthropic":
         from .anthropic_provider import AnthropicProvider
 
-        return AnthropicProvider(settings.anthropic_api_key, settings.llm_model)
+        return AnthropicProvider(
+            settings.anthropic_api_key, settings.llm_model, settings.llm_max_tokens
+        )
     if p == "openai":
         from .openai_provider import OpenAIProvider
 
-        return OpenAIProvider(settings.openai_api_key, settings.llm_model)
+        return OpenAIProvider(
+            settings.openai_api_key, settings.llm_model, settings.llm_max_tokens
+        )
     raise ValueError(f"알 수 없는 LLM_PROVIDER: {settings.llm_provider}")
