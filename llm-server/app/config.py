@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     # LLM
     llm_provider: str = "mock"          # mock | anthropic | openai
     llm_model: str = ""                 # 공급자 확정 시 기입 (미정 유지)
-    llm_max_tokens: int = 400           # 출력 상한 — 지연의 주범이 출력 토큰 수
+    llm_max_tokens: int = 400           # 응답 생성 상한 — 지연시간에 직결 (짧을수록 빠름)
     anthropic_api_key: str = ""
     openai_api_key: str = ""
 
@@ -18,10 +18,15 @@ class Settings(BaseSettings):
     chroma_dir: str = "./.chroma"
     knowledge_dir: str = "./knowledge"
     embedding_model: str = ""           # 빈 값이면 Chroma 기본 임베딩
-    rag_top_k: int = 2                  # 컬렉션당 검색 청크 수 (입력 프롬프트 길이에 직결)
+    rag_top_k: int = 2                  # 컬렉션당 검색 청크 수 — 프롬프트 길이(=지연·비용)에 영향
 
     # 세션
-    context_window_utterances: int = 30
+    context_window_utterances: int = 30   # LLM 프롬프트에 싣는 최근 발화 수
+    session_max_utterances: int = 500     # 한 통화에서 메모리에 보관할 최대 발화 수
+    session_ttl_min: int = 30             # 활동 없이 이 시간이 지나면 메모리 해제 (DB 기록은 유지)
+
+    # 통화 기록 영속화 (SQLite). 빈 값으로 두면 저장을 끄고 메모리만 사용한다.
+    db_path: str = "./.data/voiceguard.db"
 
     # 위험도가 이 값 이상이면 assessment에 전화중단 플래그(call_interrupt) 활성화
     call_interrupt_threshold: int = 90

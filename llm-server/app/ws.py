@@ -25,6 +25,8 @@ router = APIRouter()
 async def ws_session(websocket: WebSocket):
     await websocket.accept()
     assessor = websocket.app.state.assessor
+    registry = websocket.app.state.registry
+    storage = websocket.app.state.storage
     session: CallSession | None = None
 
     try:
@@ -39,8 +41,14 @@ async def ws_session(websocket: WebSocket):
                 continue
 
             if isinstance(msg, SessionStart):
-                session = CallSession(session_id=msg.session_id, agent_id=msg.agent_id)
-                await websocket.send_json(SessionAck(session_id=msg.session_id).model_dump())
+                # 같은 session_id면 진행 중이던 통화 맥락을 그대로 이어받는다.
+                # 메모리에 없으면 DB에서 최근 발화를 복원한다.
+                session, restored = await registry.open(
+                    msg.session_id, msg.agent_id, msg.started_at
+                )
+                await websocket.send_json(
+                    SessionAck(session_id=msg.session_id, restored_utterances=restored).model_dump()
+                )
 
             elif isinstance(msg, Utterance):
                 if session is None:
@@ -49,6 +57,13 @@ async def ws_session(websocket: WebSocket):
                     )
                     continue
                 session.add(msg)  # 발화는 무응답 누적 (설계문서 4.2)
+                if storage is not None:
+                    try:
+                        await storage.save_utterance(session.session_id, msg)
+                    except Exception:
+                        # 기록 실패가 보호 동작을 막지 않는다
+                        logger.exception("발화 기록 실패 (session=%s seq=%s)",
+                                         session.session_id, msg.seq)
 
             elif isinstance(msg, EvaluateRequest):
                 if session is None:
@@ -62,6 +77,12 @@ async def ws_session(websocket: WebSocket):
                 try:
                     assessment = await assessor.assess(session, msg)
                     await websocket.send_json(assessment.model_dump())
+                    if storage is not None:
+                        try:
+                            await storage.save_assessment(session.session_id, msg.reason, assessment)
+                        except Exception:
+                            logger.exception("평가 기록 실패 (session=%s request_id=%s)",
+                                             session.session_id, msg.request_id)
                 except Exception:
                     # 평가 실패가 클라이언트 보호 동작을 막지 않도록 error로 회복
                     logger.exception("assessment failed (request_id=%s)", msg.request_id)
@@ -73,8 +94,14 @@ async def ws_session(websocket: WebSocket):
                     )
 
             elif isinstance(msg, SessionEnd):
-                logger.info("session end: %s", session.session_id if session else "?")
+                if session is not None:
+                    logger.info("session end: %s (발화 %d건)",
+                                session.session_id, session.utterance_count)
+                    await registry.close(session.session_id, msg.ended_at)
                 session = None
 
     except WebSocketDisconnect:
-        logger.info("client disconnected")
+        # 연결만 끊긴 것이므로 세션은 레지스트리에 남겨 재접속 시 이어받게 한다.
+        # (유휴 세션은 TTL 스위퍼가 정리한다)
+        logger.info("client disconnected (session=%s)",
+                    session.session_id if session else "?")

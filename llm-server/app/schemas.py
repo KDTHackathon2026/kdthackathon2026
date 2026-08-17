@@ -79,6 +79,9 @@ class ClientEnvelope(BaseModel):
 class SessionAck(BaseModel):
     type: Literal["session_ack"] = "session_ack"
     session_id: str
+    # 서버가 이미 보유한 발화 수. 0이면 새 세션, >0이면 이전 맥락을 이어받은 것.
+    # (선택 필드 — 모르는 클라이언트는 무시하면 된다. 정의서 6절 전방 호환)
+    restored_utterances: int = 0
 
 
 class RiskResult(BaseModel):

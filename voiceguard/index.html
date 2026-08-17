@@ -759,8 +759,11 @@ function llmConnect(){
     try{ m = JSON.parse(e.data); }
     catch(err){ logEvent('서버 응답 파싱 실패'); return; }
     if(m.type === 'session_ack'){
-      logEvent('세션 확인 — <b>' + esc(m.session_id) + '</b>');
-      // 재연결 시 서버 맥락은 초기화되므로 최근 발화를 재전송해 복구한다
+      const held = m.restored_utterances || 0;
+      logEvent('세션 확인 — <b>' + esc(m.session_id) + '</b>' +
+               (held ? ` · 서버가 맥락 ${held}건 보유` : ' · 새 세션'));
+      // 서버가 seq로 중복을 제거하므로 재전송은 멱등하다. 서버가 아직 받지 못한
+      // 최신 발화가 있을 수 있으니 보유 여부와 무관하게 버퍼를 한 번 맞춰 보낸다.
       if(llm.buffer.length){
         llm.buffer.forEach(u => llmSend(u));
         logEvent(`맥락 동기화 — 최근 발화 ${llm.buffer.length}건 전송`);

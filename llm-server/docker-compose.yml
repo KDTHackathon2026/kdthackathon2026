@@ -11,12 +11,19 @@ services:
     environment:
       CHROMA_DIR: /data/chroma
       KNOWLEDGE_DIR: /app/knowledge
+      DB_PATH: /data/sessions/voiceguard.db
     volumes:
       # RAG 인덱스 영속화 — 컨테이너를 지워도 인덱스 유지
       - chroma-data:/data/chroma
+      # 통화 기록(SQLite) 영속화 — 재시작 후 세션 맥락 복원·사후 조회에 사용
+      - session-data:/data/sessions
+      # 임베딩 모델(79MB) 캐시 — 없으면 컨테이너 재생성마다 재다운로드(기동 3분+)
+      - onnx-cache:/root/.cache/chroma
       # 지식문서를 호스트에서 바로 교체 가능하게 마운트 (교체 후 POST /rag/reindex)
       - ./knowledge:/app/knowledge:ro
     restart: unless-stopped
 
 volumes:
   chroma-data:
+  session-data:
+  onnx-cache:
