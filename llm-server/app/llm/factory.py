@@ -20,7 +20,9 @@ def create_provider(settings: Settings) -> LLMProvider:
         from .openai_provider import OpenAIProvider
 
         return OpenAIProvider(
-            settings.openai_api_key, settings.llm_model, settings.llm_max_tokens
+            settings.openai_api_key, settings.llm_model, settings.llm_max_tokens,
+            base_url=settings.openai_base_url,
+            reasoning_effort=settings.openai_reasoning_effort,
         )
     if p in ("grok", "xai"):
         from .grok_provider import GrokProvider

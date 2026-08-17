@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 400           # 응답 생성 상한 — 지연시간에 직결 (짧을수록 빠름)
     anthropic_api_key: str = ""
     openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    # GPT-5.x는 추론 모델이라 기본 추론이 켜져 있고, 추론 토큰이 출력 한도를 잠식한다.
+    # 실시간 판정에는 불필요하므로 none. none|minimal|low|medium|high|xhigh|max,
+    # 빈 값이면 파라미터를 보내지 않음(비추론 모델용)
+    openai_reasoning_effort: str = "none"
     xai_api_key: str = ""                       # Grok (xAI)
     xai_base_url: str = "https://api.x.ai/v1"
     # Grok 4.x는 추론을 끌 수 없다. 기본 high는 실측 29초로 실시간에 부적합해 low로 둔다.

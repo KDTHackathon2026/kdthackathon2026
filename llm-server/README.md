@@ -43,23 +43,40 @@ LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
 LLM_MODEL=claude-haiku-4-5     # 빠름 / claude-sonnet-5 등 정밀 모델도 가능
 
+# OpenAI
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+LLM_MODEL=gpt-5.6-luna         # gpt-5.6-terra / gpt-5.6-sol
+
 # xAI Grok
 LLM_PROVIDER=grok
 XAI_API_KEY=xai-...
 LLM_MODEL=grok-4.6             # grok-4.5 / grok-4.3 …
-
-# OpenAI
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-LLM_MODEL=<모델명>
 ```
 
 | 공급자 | 추가 설치 | 비고 |
 | --- | --- | --- |
 | `mock` | — | 기본값. API 키 없이 전체 파이프라인 동작 |
 | `anthropic` | `pip install anthropic` | requirements.txt에 포함됨 |
+| `openai` | 없음 | httpx로 직접 호출 |
 | `grok` | 없음 | httpx로 직접 호출 (xAI는 OpenAI 호환 API) |
-| `openai` | `pip install openai` | requirements.txt에서 주석 해제 필요 |
+
+### 공급자 비교 (악성통화 시나리오, 동일 프롬프트·RAG)
+
+| 공급자 / 모델 | 점수 추이 | 서버 지연 | 단가($/MTok) |
+| --- | --- | --- | --- |
+| `openai` / `gpt-5.6-luna` | 58 → 68 → **96** ⚡ | **2.9 / 3.5 / 3.8초** | 0.20 / 1.20 |
+| `anthropic` / `claude-haiku-4-5` | 62 → 68 → 85 | 3.5 / 3.6 / 5.0초 | 1 / 5 |
+| `grok` / `grok-4.6` | 58 → 68 → 86 | 3.5 / **11.7 / 12.6초** | — |
+
+세 공급자 모두 단계적 격상을 정확히 잡았고 실패 0건. 마지막 협박 발화에서
+`gpt-5.6-luna`만 전화중단 임계값(`CALL_INTERRUPT_THRESHOLD=90`)을 넘겼다 —
+플래그 발동 여부는 모델의 점수 보정에 좌우되므로 임계값은 쓰는 모델에 맞춰 조정한다.
+
+**추론 설정이 지연을 좌우한다.** GPT-5.x와 Grok 4.x는 추론 모델이라 기본값이 켜져 있다.
+이 서버는 `OPENAI_REASONING_EFFORT=none`(끔), `XAI_REASONING_EFFORT=low`를 기본으로 둔다.
+Grok은 추론을 끌 수 없어 `low`가 하한이고, 그래서 지연 편차가 크다.
+추론을 켜둘 경우 **추론 토큰이 `LLM_MAX_TOKENS`를 잠식해 본문이 빈 채로 돌아올 수 있다.**
 
 공통 옵션: `LLM_MAX_TOKENS`(기본 400, 출력 상한 — 지연에 직결).
 
