@@ -22,7 +22,7 @@ SYSTEM_PROMPT = """\
 응답은 아래 JSON 형식만 출력하십시오:
 {
   "score": <0-100 정수>,
-  "rationale": "<판단 근거 요약 (2~3문장)>",
+  "rationale": "<판단 근거 요약 (2문장 이내)>",
   "approach": "<대응 방침 한 줄>",
   "script_lines": ["<스크립트 문장>", "..."]
 }

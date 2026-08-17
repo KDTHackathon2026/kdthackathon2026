@@ -4,7 +4,13 @@
 
 지연시간 최적화:
 - max_tokens 상한을 설정값(LLM_MAX_TOKENS)으로 제한 — 출력 토큰 수가 지연의 주 요인
-- 시스템 프롬프트에 prompt caching 적용 — 두 번째 호출부터 입력 처리 시간·비용 절감
+- 시스템 프롬프트에 prompt caching 표시 (아래 주의 참고)
+
+prompt caching 주의:
+캐시가 걸리려면 프롬프트가 모델별 최소 길이를 넘어야 한다 (Haiku 4.5 = 4096토큰,
+Sonnet 5 = 1024토큰). 현재 SYSTEM_PROMPT는 약 700토큰이라 어느 기준도 넘지 못해
+**실제로는 캐시되지 않는다.** 오류는 나지 않으며 요청은 정상 처리된다.
+프롬프트가 길어지거나 캐시 최소치가 낮은 모델로 바꾸면 코드 수정 없이 효력이 생긴다.
 """
 from __future__ import annotations
 
@@ -29,7 +35,7 @@ class AnthropicProvider:
         resp = await self._client.messages.create(
             model=self.model,
             max_tokens=self._max_tokens,
-            # 시스템 프롬프트는 매 호출 동일 → prompt caching으로 재사용
+            # 시스템 프롬프트는 매 호출 동일 → 캐시 대상으로 표시 (모듈 docstring의 주의 참고)
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user}],
         )
