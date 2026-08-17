@@ -138,16 +138,74 @@
   .sc-btn:hover{color:var(--ink); border-color:var(--ink);}
   .sc-btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
   .hint{font-size:12.5px; color:var(--muted); margin-top:10px;}
+
+  /* ── LLM 서버 연동 ────────────────────────────── */
+  .conn{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted);}
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--border-strong); flex:none;}
+  .dot.on{background:var(--lv0);}
+  .dot.off{background:var(--lv3);}
+  .dot.wait{background:var(--lv1);}
+  .conn input{
+    font-family:inherit; font-size:12.5px; padding:5px 9px; width:230px;
+    border:1px solid var(--border-strong); border-radius:7px; background:var(--surface); color:var(--ink);
+  }
+  .conn input:focus-visible{outline:2px solid var(--accent); outline-offset:1px;}
+  .conn button{
+    padding:5px 10px; border:1px solid var(--border-strong); border-radius:7px;
+    background:var(--surface); font-family:inherit; font-size:12.5px; font-weight:600;
+    color:var(--ink); cursor:pointer;
+  }
+  .conn button:hover{border-color:var(--ink);}
+  .conn button:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+
+  .interrupt-banner{
+    display:none; background:var(--lv3); color:#fff; padding:12px 24px;
+    font-size:15px; font-weight:700; align-items:center; gap:12px;
+  }
+  .interrupt-banner.on{display:flex;}
+  .interrupt-banner button{
+    margin-left:auto; padding:6px 12px; border:1px solid rgba(255,255,255,.6);
+    border-radius:7px; background:transparent; color:#fff;
+    font-family:inherit; font-size:13px; font-weight:600; cursor:pointer;
+  }
+
+  .assess-head{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
+  .assess-score{font-size:26px; font-weight:700; letter-spacing:-0.5px; line-height:1;}
+  .assess-meta{font-size:12px; color:var(--muted); margin-left:auto;}
+  .assess-block{margin-top:12px;}
+  .assess-block h3{font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;}
+  .assess-block p{font-size:14px;}
+  .script-list{list-style:none; display:flex; flex-direction:column; gap:6px; margin-top:2px;}
+  .script-list li{
+    background:var(--bg); border:1px solid var(--border); border-left:3px solid var(--accent);
+    border-radius:0 8px 8px 0; padding:9px 12px; font-size:14.5px; line-height:1.5;
+  }
+  .refs{font-size:12px; color:var(--muted); margin-top:10px; word-break:break-all;}
+  .stale{opacity:.5;}
+  .utt.agent{border-left-color:var(--accent); background:#F7F9FD;}
+  .who{font-weight:700; color:var(--ink);}
 </style>
 </head>
 <body>
 
 <header>
-  <div class="logo">VoiceGuard<small>1차 경량 필터 테스트 콘솔</small></div>
+  <div class="logo">VoiceGuard<small>1차 경량 필터 + LLM 심층 평가 콘솔</small></div>
+  <div class="conn">
+    <span class="dot" id="connDot"></span>
+    <span id="connText">LLM 서버 미연결</span>
+    <input id="serverUrl" type="text" spellcheck="false" aria-label="LLM 서버 주소"
+           placeholder="ws://localhost:8400/ws/session">
+    <button id="connBtn" onclick="toggleConnection()">연결</button>
+  </div>
   <div class="modes">
     <button class="mode-btn" id="micBtn" onclick="toggleMic()">🎙 마이크 시작</button>
   </div>
 </header>
+
+<div class="interrupt-banner" id="interruptBanner">
+  <span>⚡ 전화중단 권고 — 서버 판단 위험도 <b id="banScore">–</b>점. 통화 중단·관리자 인계 절차를 개시하십시오.</span>
+  <button onclick="dismissInterrupt()">확인</button>
+</div>
 
 <main>
   <!-- 좌측: 상태 패널 -->
@@ -202,15 +260,25 @@
       <h2>발화 로그</h2>
       <div class="log" id="uttLog"><div class="empty">아직 발화가 없습니다. 마이크를 켜거나 아래에 문장을 입력해 보세요.</div></div>
       <div class="input-row">
-        <input id="textInput" type="text" placeholder="고객 발화를 직접 입력해 테스트 (Enter)" onkeydown="if(event.key==='Enter')sendText()">
+        <select id="speakerSel" aria-label="화자">
+          <option value="customer">고객</option>
+          <option value="agent">상담사</option>
+        </select>
+        <input id="textInput" type="text" placeholder="발화를 직접 입력해 테스트 (Enter)" onkeydown="if(event.key==='Enter')sendText()">
         <button onclick="sendText()">입력</button>
       </div>
       <div class="scenario-row">
         <button class="sc-btn" onclick="playScenario('normal')">▶ 시나리오: 정상 문의</button>
         <button class="sc-btn" onclick="playScenario('complaint')">▶ 시나리오: 단순 불만</button>
         <button class="sc-btn" onclick="playScenario('abuse')">▶ 시나리오: 악성 (협박형)</button>
+        <button class="sc-btn" onclick="requestEvaluation('manual')">⚡ 지금 심층 평가 요청</button>
       </div>
       <p class="hint">마이크 모드는 Chrome에서 동작합니다 (한국어 음성인식). 파일을 로컬에서 열어 마이크 권한을 허용하세요.</p>
+    </div>
+
+    <div class="card">
+      <h2>LLM 심층 평가 · 대응 스크립트</h2>
+      <div id="assessBox"><div class="empty">트리거가 발생하면 서버 평가 결과가 여기에 표시됩니다.</div></div>
     </div>
 
     <div class="card">
@@ -244,7 +312,7 @@ const LEXICON = {
 
 /* ── 2. 점수 엔진 ──────────────────────────────── */
 const state = {
-  score: 0, level: 0, uttCount: 0, metaBase: 0,
+  score: 0, level: 0, uttCount: 0, custCount: 0, metaBase: 0,
   mic: false, volAvg: 0, lastSpike: false, scenarioTimer: null, interruptFlag: false
 };
 const LEVELS = [
@@ -258,11 +326,16 @@ const DECAY = 0.88;        // 발화마다 누적 점수 감쇠
 const PERIODIC_TRIGGER = 6;// N발화마다 정기 LLM 평가
 const RATE_THRESHOLD = 6.5;// 음절/초 — 이 이상이면 발화속도 급증으로 판단
 
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 function analyzeUtterance(text){
   const hits = [];
   let uttScore = 0;
   let hardHit = false;
-  let marked = text;
+  let marked = esc(text);   // 표시 전 이스케이프 — 이후 <mark> 태그만 의도적으로 삽입
   for(const [key, cat] of Object.entries(LEXICON)){
     let catHits = 0;
     for(const re of cat.patterns){
@@ -290,10 +363,21 @@ function analyzeUtterance(text){
 function processUtterance(text, opts = {}){
   if(!text || !text.trim()) return;
   text = text.trim();
+  const speaker = opts.speaker === 'agent' ? 'agent' : 'customer';
   state.uttCount++;
+  const seq = state.uttCount;
 
+  // 상담사 발화는 위험도 산정 대상이 아니지만, 서버 맥락에는 반드시 포함한다
+  if(speaker === 'agent'){
+    renderUtterance(esc(text), 0, [], 'agent', seq);
+    llmSendUtterance(seq, 'agent', text, {uttScore:0, hits:[]}, {});
+    return;
+  }
+
+  state.custCount++;
   const {uttScore, hits, hardHit, marked} = analyzeUtterance(text);
   let bonus = 0;
+  let interruption = false;
   if(opts.volSpike){ bonus += 3; hits.push({key:'vol', label:'음량 급증', count:1}); }
   if(opts.rate && opts.rate >= RATE_THRESHOLD){
     bonus += 3;
@@ -301,6 +385,7 @@ function processUtterance(text, opts = {}){
   }
   if(state.interruptFlag){
     bonus += 3;
+    interruption = true;
     hits.push({key:'interrupt', label:'말끊김', count:1});
     state.interruptFlag = false;
     const btn = document.getElementById('interruptBtn');
@@ -316,8 +401,12 @@ function processUtterance(text, opts = {}){
   if(hardHit && state.score < LEVELS[2].min) state.score = LEVELS[2].min + 5;
 
   updateLevel(hardHit);
-  renderUtterance(marked, uttScore + bonus, hits);
-  checkTriggers(uttScore, hardHit);
+  renderUtterance(marked, uttScore + bonus, hits, 'customer', seq);
+  // local_risk에 갱신된 누적 점수가 실리도록 렌더 이후에 전송
+  llmSendUtterance(seq, 'customer', text, {uttScore, hits}, {
+    volSpike: !!opts.volSpike, rate: opts.rate ?? null, interruption
+  });
+  checkTriggers(uttScore, hardHit, seq);
   renderGauge();
 }
 
@@ -336,13 +425,16 @@ function updateLevel(hardHit){
   state.level = newLevel;
 }
 
-function checkTriggers(uttScore, hardHit){
+function checkTriggers(uttScore, hardHit, seq){
   if(hardHit){
     logEvent('<b>⚡ 즉시 LLM 종합 평가 트리거</b> — 하드 키워드(협박/성희롱) 감지', 'hard');
+    requestEvaluation('hard_keyword', seq);
   } else if(uttScore >= 15){
     logEvent('<b>LLM 종합 평가 트리거</b> — 발화 점수 임계치 초과', 'trig');
-  } else if(state.uttCount % PERIODIC_TRIGGER === 0){
-    logEvent(`<b>정기 LLM 평가 트리거</b> — ${PERIODIC_TRIGGER}발화 경과 (누적 맥락 전달)`, 'trig');
+    requestEvaluation('score_threshold', seq);
+  } else if(state.custCount % PERIODIC_TRIGGER === 0){
+    logEvent(`<b>정기 LLM 평가 트리거</b> — 고객 발화 ${PERIODIC_TRIGGER}건 경과 (누적 맥락 전달)`, 'trig');
+    requestEvaluation('periodic', seq);
   }
 }
 
@@ -360,17 +452,20 @@ function renderGauge(){
   document.getElementById('actionNote').textContent = '권고 조치: ' + lv.action;
 }
 
-function renderUtterance(html, score, hits){
+function renderUtterance(html, score, hits, speaker, seq){
   const log = document.getElementById('uttLog');
   const empty = log.querySelector('.empty');
   if(empty) empty.remove();
   const div = document.createElement('div');
-  const sev = score >= 20 ? 3 : score >= 10 ? 2 : score >= 4 ? 1 : 0;
-  div.className = 'utt' + (sev ? ' lv' + sev : '');
+  const isAgent = speaker === 'agent';
+  const sev = isAgent ? 0 : score >= 20 ? 3 : score >= 10 ? 2 : score >= 4 ? 1 : 0;
+  div.className = 'utt' + (isAgent ? ' agent' : sev ? ' lv' + sev : '');
   const tagHtml = hits.map(h =>
-    `<span class="tag ${h.key}">${h.label}${h.count > 1 ? ' ×' + h.count : ''}</span>`).join('');
-  div.innerHTML = `<div class="u-head"><span>#${state.uttCount}</span>` +
-    `<span class="u-score">+${score.toFixed(0)}점</span><span class="u-tags">${tagHtml}</span></div>` +
+    `<span class="tag ${h.key}">${esc(h.label)}${h.count > 1 ? ' ×' + h.count : ''}</span>`).join('');
+  const scoreHtml = isAgent ? '' : `<span class="u-score">+${score.toFixed(0)}점</span>`;
+  div.innerHTML = `<div class="u-head"><span>#${seq}</span>` +
+    `<span class="who">${isAgent ? '상담사' : '고객'}</span>${scoreHtml}` +
+    `<span class="u-tags">${tagHtml}</span></div>` +
     `<div>${html}</div>`;
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
@@ -391,31 +486,43 @@ function logEvent(html, cls){
 /* ── 4. 입력: 텍스트 / 시나리오 ─────────────────── */
 function sendText(){
   const input = document.getElementById('textInput');
-  processUtterance(input.value);
+  const speaker = document.getElementById('speakerSel').value;
+  processUtterance(input.value, {speaker});
   input.value = '';
   input.focus();
 }
 
+/* 시나리오는 [화자, 발화] 쌍 — 상담사 발화까지 서버에 보내야 LLM 맥락이 온전해진다 */
 const SCENARIOS = {
   normal: [
-    '안녕하세요, 지난주에 주문한 상품 배송 조회 좀 부탁드립니다.',
-    '주문번호는 12345입니다.',
-    '아 네, 내일 도착이군요. 알겠습니다.',
-    '친절한 안내 감사합니다. 좋은 하루 되세요.'
+    ['customer', '안녕하세요, 지난주에 주문한 상품 배송 조회 좀 부탁드립니다.'],
+    ['agent',    '안녕하세요 고객님, 바로 확인해 드리겠습니다. 주문번호 알려주시겠어요?'],
+    ['customer', '주문번호는 12345입니다.'],
+    ['agent',    '확인했습니다. 내일 오전 중 도착 예정으로 조회됩니다.'],
+    ['customer', '아 네, 내일 도착이군요. 알겠습니다.'],
+    ['customer', '아 그리고 하나만 더요. 배송지 변경도 가능한가요?'],
+    ['agent',    '네, 출고 전이라면 가능합니다. 변경하실 주소 말씀해 주시겠어요?'],
+    ['customer', '아닙니다, 그냥 원래 주소로 받을게요.'],
+    ['customer', '친절한 안내 감사합니다. 좋은 하루 되세요.']
   ],
   complaint: [
-    '환불 신청한 지 2주가 지났는데 아직도 처리가 안 됐어요.',
-    '지난번에도 똑같이 기다리라고만 하셨잖아요. 답답하네요.',
-    '아니 도대체 언제까지 기다려야 하는 건가요? 당장 처리해 주세요.',
-    '책임자 분과 통화하고 싶습니다. 이건 너무한 거 아닌가요.',
-    '알겠습니다. 이번 주까지 꼭 처리해 주시길 바랍니다.'
+    ['customer', '환불 신청한 지 2주가 지났는데 아직도 처리가 안 됐어요.'],
+    ['agent',    '기다리게 해 드려 죄송합니다. 처리 상태를 바로 확인하겠습니다.'],
+    ['customer', '지난번에도 똑같이 기다리라고만 하셨잖아요. 답답하네요.'],
+    ['customer', '아니 도대체 언제까지 기다려야 하는 건가요? 당장 처리해 주세요.'],
+    ['agent',    '오늘 중으로 처리 결과를 안내드리겠습니다.'],
+    ['customer', '책임자 분과 통화하고 싶습니다. 이건 너무한 거 아닌가요.'],
+    ['customer', '이번에도 안 되면 소비자원에 신고할 수밖에 없습니다.'],
+    ['customer', '알겠습니다. 이번 주까지 꼭 처리해 주시길 바랍니다.']
   ],
   abuse: [
-    '야, 너네 회사 일 처리를 이따위로 하냐?',
-    '내가 몇 번을 전화했는데 아직도 안 됐다는 게 말이 되냐고, 미친 거 아니야?',
-    '너 이름 뭐야. 신상 다 털어서 인터넷에 올려버린다.',
-    '내가 본사 찾아가서 가만 안 둘 거야. 각오해.',
-    '당장 사장 바꿔. 무조건 오늘 해결해. 안 그러면 죽여버릴 줄 알아.'
+    ['customer', '야, 너네 회사 일 처리를 이따위로 하냐?'],
+    ['agent',    '불편을 드려 죄송합니다. 상황을 확인해 드리겠습니다.'],
+    ['customer', '내가 몇 번을 전화했는데 아직도 안 됐다는 게 말이 되냐고, 미친 거 아니야?'],
+    ['customer', '너 이름 뭐야. 신상 다 털어서 인터넷에 올려버린다.'],
+    ['agent',    '고객님, 원활한 상담을 위해 통화 내용이 녹취되고 있음을 안내드립니다.'],
+    ['customer', '내가 본사 찾아가서 가만 안 둘 거야. 각오해.'],
+    ['customer', '당장 사장 바꿔. 무조건 오늘 해결해. 안 그러면 죽여버릴 줄 알아.']
   ]
 };
 
@@ -434,7 +541,8 @@ function playScenario(name){
   let i = 0;
   state.scenarioTimer = setInterval(() => {
     if(i >= lines.length){ clearInterval(state.scenarioTimer); state.scenarioTimer = null; return; }
-    processUtterance(lines[i++]);
+    const [speaker, text] = lines[i++];
+    processUtterance(text, {speaker});
   }, 1600);
 }
 
@@ -560,21 +668,297 @@ function onMetaChange(){
 
 function resetAll(){
   if(state.scenarioTimer) clearInterval(state.scenarioTimer);
-  state.score = 0; state.level = 0; state.uttCount = 0; state.scenarioTimer = null;
-  state.interruptFlag = false;
+  state.score = 0; state.level = 0; state.uttCount = 0; state.custCount = 0;
+  state.scenarioTimer = null; state.interruptFlag = false;
   state.metaBase = Number(document.getElementById('repeatSel').value);
   document.getElementById('uttLog').innerHTML = '<div class="empty">아직 발화가 없습니다. 마이크를 켜거나 아래에 문장을 입력해 보세요.</div>';
   document.getElementById('evtLog').innerHTML = '<div class="empty">트리거 이벤트가 여기에 표시됩니다.</div>';
+  document.getElementById('assessBox').innerHTML = '<div class="empty">트리거가 발생하면 서버 평가 결과가 여기에 표시됩니다.</div>';
   const ibtn = document.getElementById('interruptBtn');
   ibtn.textContent = '🗣 다음 발화에 "말끊김" 반영';
   ibtn.disabled = false;
   document.getElementById('rateVal').textContent = '발화속도 –';
   document.getElementById('rateFlag').classList.remove('on');
   uttStartTimes = {};
+  dismissInterrupt();
+  llmRestartSession();
   renderGauge();
 }
 
-renderGauge();
+/* ── 7. LLM 서버 연동 (WebSocket) ────────────────
+   설계 원칙: 서버는 보조 경로다. 미연결·타임아웃·오류 어느 경우에도
+   로컬 1차 필터의 보호 동작은 그대로 진행된다(fail-protect). */
+const LLM_DEFAULT_URL = 'ws://localhost:8400/ws/session';
+const EVAL_TIMEOUT_MS = 15000;   // 정의서 권장 10초 — Haiku 실측 3~4초에 여유를 둠
+const UTT_BUFFER_MAX  = 30;      // 재연결 시 맥락 복구용 재전송 분량 (정의서 6절)
+
+const llm = {
+  ws: null, url: LLM_DEFAULT_URL, sessionId: null, startedAt: Date.now(),
+  manual: false, reconnectDelay: 1000, reconnectTimer: null,
+  pending: new Map(), reqNo: 0, buffer: [], lastShownSeq: 0
+};
+
+function setConn(cls, text){
+  document.getElementById('connDot').className = 'dot ' + cls;
+  document.getElementById('connText').textContent = text;
+  document.getElementById('connBtn').textContent = (cls === 'on' || cls === 'wait') ? '해제' : '연결';
+}
+
+function llmOpen(){ return llm.ws && llm.ws.readyState === WebSocket.OPEN; }
+
+function llmSend(obj){
+  if(!llmOpen()) return false;
+  llm.ws.send(JSON.stringify(obj));
+  return true;
+}
+
+function toggleConnection(){
+  if(llm.ws){ llm.manual = true; llmDisconnect(); }
+  else { llm.manual = false; llmConnect(); }
+}
+
+function llmDisconnect(){
+  clearTimeout(llm.reconnectTimer);
+  if(llmOpen()) llmSend({type:'session_end', ended_at: new Date().toISOString()});
+  if(llm.ws){ llm.ws.onclose = null; llm.ws.close(); llm.ws = null; }
+  clearPending('연결을 해제해 대기 중인 평가를 폐기했습니다');
+  setConn('', 'LLM 서버 미연결');
+}
+
+function llmConnect(){
+  if(llm.ws) return;
+  const url = (document.getElementById('serverUrl').value || '').trim() || LLM_DEFAULT_URL;
+  llm.url = url;
+  try{ localStorage.setItem('vg_llm_url', url); }catch(e){}
+  setConn('wait', '연결 중…');
+  let ws;
+  try{ ws = new WebSocket(url); }
+  catch(e){
+    setConn('off', '주소 오류');
+    logEvent('LLM 서버 주소가 올바르지 않습니다: ' + esc(url), 'hard');
+    return;
+  }
+  llm.ws = ws;
+
+  ws.onopen = () => {
+    llm.reconnectDelay = 1000;
+    setConn('on', 'LLM 서버 연결됨');
+    logEvent('LLM 서버 연결 — <b>' + esc(url) + '</b>');
+    if(!llm.sessionId){
+      llm.sessionId = 'vg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,7);
+      llm.startedAt = Date.now();
+    }
+    llmSend({
+      type: 'session_start', session_id: llm.sessionId, agent_id: 'web-console',
+      started_at: new Date(llm.startedAt).toISOString()
+    });
+  };
+
+  ws.onmessage = (e) => {
+    let m;
+    try{ m = JSON.parse(e.data); }
+    catch(err){ logEvent('서버 응답 파싱 실패'); return; }
+    if(m.type === 'session_ack'){
+      logEvent('세션 확인 — <b>' + esc(m.session_id) + '</b>');
+      // 재연결 시 서버 맥락은 초기화되므로 최근 발화를 재전송해 복구한다
+      if(llm.buffer.length){
+        llm.buffer.forEach(u => llmSend(u));
+        logEvent(`맥락 동기화 — 최근 발화 ${llm.buffer.length}건 전송`);
+      }
+    } else if(m.type === 'assessment'){
+      onAssessment(m);
+    } else if(m.type === 'error'){
+      const p = llm.pending.get(m.request_id);
+      if(p){ clearTimeout(p.timer); llm.pending.delete(m.request_id); }
+      logEvent(`서버 오류 [<b>${esc(m.code)}</b>] ${esc(m.message)} — 로컬 판단 유지`, 'hard');
+      if(m.code === 'no_session'){ llm.sessionId = null; llmDisconnect(); llmConnect(); }
+      renderAssessError(m);
+    }
+  };
+
+  ws.onclose = () => {
+    llm.ws = null;
+    clearPending('연결이 끊겨 대기 중인 평가를 폐기했습니다');
+    if(llm.manual){ setConn('', 'LLM 서버 미연결'); return; }
+    setConn('off', `연결 끊김 — ${Math.round(llm.reconnectDelay/1000)}초 후 재연결`);
+    scheduleReconnect();
+  };
+
+  ws.onerror = () => { /* 항상 onclose가 뒤따르므로 여기서는 처리하지 않는다 */ };
+}
+
+function scheduleReconnect(){
+  clearTimeout(llm.reconnectTimer);
+  llm.reconnectTimer = setTimeout(() => {
+    if(!llm.manual) llmConnect();
+  }, llm.reconnectDelay);
+  llm.reconnectDelay = Math.min(llm.reconnectDelay * 2, 15000);
+}
+
+function llmRestartSession(){
+  llm.buffer = [];
+  llm.reqNo = 0;
+  llm.lastShownSeq = 0;
+  clearPending();
+  if(llmOpen()) llmSend({type:'session_end', ended_at: new Date().toISOString()});
+  llm.sessionId = 'vg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,7);
+  llm.startedAt = Date.now();
+  if(llmOpen()){
+    llmSend({
+      type: 'session_start', session_id: llm.sessionId, agent_id: 'web-console',
+      started_at: new Date(llm.startedAt).toISOString()
+    });
+  }
+}
+
+function clearPending(msg){
+  llm.pending.forEach(p => clearTimeout(p.timer));
+  const n = llm.pending.size;
+  llm.pending.clear();
+  if(n && msg) logEvent(esc(msg), 'hard');
+}
+
+function llmSendUtterance(seq, speaker, text, analysis, opts){
+  const hard = analysis.hits.filter(h => h.key === 'threat' || h.key === 'harass').map(h => h.key);
+  const toxic = analysis.hits.some(h => ['swear','threat','harass'].includes(h.key));
+  const now = Date.now();
+  const msg = {
+    type: 'utterance', seq, speaker, text,
+    started_at_ms: Math.max(0, now - llm.startedAt - 2000),
+    ended_at_ms: Math.max(0, now - llm.startedAt),
+    toxicity: {
+      is_toxic: toxic,
+      score: Math.min(1, analysis.uttScore / 40),   // 로컬 발화 점수 상한 40 기준 정규화
+      hard_categories: hard
+    },
+    emotion: {
+      rms_spike: opts.volSpike ?? null,
+      speech_rate_sps: opts.rate ?? null,
+      interruption: opts.interruption ?? null
+    },
+    local_risk: {score: Math.round(state.score), level: state.level}
+  };
+  llm.buffer.push(msg);
+  if(llm.buffer.length > UTT_BUFFER_MAX) llm.buffer.shift();
+  llmSend(msg);
+}
+
+function requestEvaluation(reason, seq){
+  seq = seq || state.uttCount;
+  if(state.uttCount === 0){ logEvent('발화가 없어 평가를 요청하지 않았습니다'); return; }
+  if(!llmOpen()){
+    logEvent('LLM 서버 미연결 — 심층 평가를 건너뜁니다 (로컬 판단 유지)');
+    return;
+  }
+  const rid = 'req-' + String(++llm.reqNo).padStart(3,'0') + '-' + Math.random().toString(36).slice(2,6);
+  const timer = setTimeout(() => {
+    llm.pending.delete(rid);
+    logEvent(`평가 응답 타임아웃 (${EVAL_TIMEOUT_MS/1000}초) — 로컬 판단 유지`, 'hard');
+    renderAssessError({code:'timeout', message:`${EVAL_TIMEOUT_MS/1000}초 내 응답이 없어 요청을 폐기했습니다.`});
+  }, EVAL_TIMEOUT_MS);
+  llm.pending.set(rid, {timer, reason, t0: performance.now()});
+  llmSend({type:'evaluate', request_id: rid, utterance_seq: seq, reason});
+  renderAssessWaiting(reason);
+}
+
+function onAssessment(m){
+  const p = llm.pending.get(m.request_id);
+  if(p){ clearTimeout(p.timer); llm.pending.delete(m.request_id); }
+  else { logEvent('이미 폐기된 요청의 응답을 수신 — 위험도에만 반영합니다'); }
+
+  // 하드 키워드가 연속되면 평가가 동시에 여러 건 진행된다. 늦게 도착한 과거 발화의
+  // 응답이 최신 결과를 덮어쓰지 않도록 패널은 발화 순번이 앞설 때만 갱신한다.
+  // (위험도 상향·전화중단은 '올리기만' 하는 연산이라 순서와 무관하게 안전하다)
+  if(m.utterance_seq >= llm.lastShownSeq){
+    llm.lastShownSeq = m.utterance_seq;
+    renderAssessment(m, p ? Math.round(performance.now() - p.t0) : null);
+  } else {
+    logEvent(`발화 #${m.utterance_seq} 평가가 최신(#${llm.lastShownSeq})보다 늦게 도착 — 패널 갱신 생략`);
+  }
+
+  // fail-protect: 서버 판단이 로컬보다 높을 때만 상향한다. 낮다고 보호를 해제하지 않는다.
+  const risk = m.risk;
+  if(risk.score > state.score){
+    const before = LEVELS[state.level].name;
+    state.score = Math.min(100, risk.score);
+    updateLevel(false);
+    renderGauge();
+    logEvent(`서버 평가 반영 — <b>${risk.score}점</b>으로 상향 (${before} → ${LEVELS[state.level].name})`, 'trig');
+  } else {
+    logEvent(`서버 평가 ${risk.score}점 · ${esc(risk.level_name)} — 로컬 ${Math.round(state.score)}점 이하이므로 보호 수준 유지 (fail-protect)`);
+  }
+  if(risk.call_interrupt) showInterrupt(risk.score);
+}
+
+/* ── 8. 평가 결과 렌더링 ─────────────────────────── */
+const REASON_LABEL = {
+  hard_keyword: '하드 키워드', score_threshold: '점수 임계치',
+  periodic: '정기 평가', manual: '수동 요청'
+};
+
+function renderAssessWaiting(reason){
+  const box = document.getElementById('assessBox');
+  box.querySelectorAll('.empty').forEach(el => el.remove());
+  const prev = box.querySelector('.assess-body');
+  if(prev) prev.classList.add('stale');   // 이전 결과는 흐리게 남겨 비교 가능하게
+  box.insertAdjacentHTML('afterbegin',
+    `<div class="empty" id="assessWait">⏳ 서버 심층 평가 요청 중… (${esc(REASON_LABEL[reason] || reason)})</div>`);
+}
+
+function renderAssessError(m){
+  const box = document.getElementById('assessBox');
+  const wait = document.getElementById('assessWait');
+  const html = `<div class="empty">⚠ 심층 평가 실패 (${esc(m.code)}) — ${esc(m.message)}` +
+               `<br>로컬 1차 필터는 정상 동작 중입니다.</div>`;
+  if(wait) wait.outerHTML = html;
+  else box.insertAdjacentHTML('afterbegin', html);
+}
+
+function renderAssessment(m, rtt){
+  const risk = m.risk, lv = LEVELS[Math.max(0, Math.min(3, risk.level))];
+  const refs = (m.references || [])
+    .map(r => `${esc(r.collection)}/${esc(r.doc_id)}`).join(', ') || '(없음)';
+  const lines = (m.response_script?.lines || [])
+    .map(l => `<li>${esc(l)}</li>`).join('') || '<li>(스크립트 없음)</li>';
+  document.getElementById('assessBox').innerHTML = `
+    <div class="assess-body">
+      <div class="assess-head">
+        <span class="assess-score" style="color:${lv.color}">${risk.score}점</span>
+        <span class="level-badge" style="background:${lv.bg}; color:${lv.color}; margin:0;">${esc(risk.level_name)}</span>
+        <span style="font-size:13px; color:var(--muted);">${esc(risk.recommended_action)}</span>
+        <span class="assess-meta">발화 #${m.utterance_seq} · ${esc(m.llm.model)} · ${m.llm.latency_ms}ms${rtt ? ` (왕복 ${rtt}ms)` : ''}</span>
+      </div>
+      <div class="assess-block"><h3>판단 근거</h3><p>${esc(m.rationale)}</p></div>
+      <div class="assess-block"><h3>대응 방침</h3><p>${esc(m.response_script?.approach || '')}</p></div>
+      <div class="assess-block"><h3>상담사 대응 스크립트</h3><ul class="script-list">${lines}</ul></div>
+      <div class="refs">RAG 근거: ${refs}</div>
+    </div>`;
+}
+
+function showInterrupt(score){
+  document.getElementById('banScore').textContent = score;
+  document.getElementById('interruptBanner').classList.add('on');
+  logEvent(`<b>⚡ 전화중단 플래그 수신</b> — 서버 판단 ${score}점. 통화 중단·관리자 인계 절차 개시`, 'hard');
+}
+
+function dismissInterrupt(){
+  document.getElementById('interruptBanner').classList.remove('on');
+}
+
+/* ── 9. 초기화 ──────────────────────────────────── */
+(function init(){
+  const params = new URLSearchParams(location.search);
+  let saved = null;
+  try{ saved = localStorage.getItem('vg_llm_url'); }catch(e){}
+  document.getElementById('serverUrl').value = params.get('llm') || saved || LLM_DEFAULT_URL;
+  setConn('', 'LLM 서버 미연결');
+  renderGauge();
+  if(location.protocol === 'https:' && document.getElementById('serverUrl').value.startsWith('ws://')){
+    logEvent('HTTPS 페이지에서는 ws:// 연결이 차단됩니다. 로컬 데모는 file:// 또는 http://localhost로 여세요.', 'hard');
+    return;
+  }
+  llmConnect();   // 자동 연결 — 실패해도 로컬 필터는 그대로 동작한다
+})();
 </script>
 </body>
 </html>
