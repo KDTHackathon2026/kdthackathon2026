@@ -83,6 +83,13 @@ async def lifespan(app: FastAPI):
             await sweeper
         except asyncio.CancelledError:
             pass
+        # 자체 HTTP 커넥션을 여는 공급자(grok 등)는 정리한다
+        closer = getattr(provider, "aclose", None)
+        if closer is not None:
+            try:
+                await closer()
+            except Exception:
+                logger.exception("LLM 공급자 정리 실패")
         if storage is not None:
             storage.close()
 

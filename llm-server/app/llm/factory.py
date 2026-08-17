@@ -22,4 +22,11 @@ def create_provider(settings: Settings) -> LLMProvider:
         return OpenAIProvider(
             settings.openai_api_key, settings.llm_model, settings.llm_max_tokens
         )
+    if p in ("grok", "xai"):
+        from .grok_provider import GrokProvider
+
+        return GrokProvider(
+            settings.xai_api_key, settings.llm_model, settings.llm_max_tokens,
+            base_url=settings.xai_base_url,
+        )
     raise ValueError(f"알 수 없는 LLM_PROVIDER: {settings.llm_provider}")

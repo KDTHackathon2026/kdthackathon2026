@@ -8,11 +8,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # LLM
-    llm_provider: str = "mock"          # mock | anthropic | openai
+    llm_provider: str = "mock"          # mock | anthropic | openai | grok
     llm_model: str = ""                 # 공급자 확정 시 기입 (미정 유지)
     llm_max_tokens: int = 400           # 응답 생성 상한 — 지연시간에 직결 (짧을수록 빠름)
     anthropic_api_key: str = ""
     openai_api_key: str = ""
+    xai_api_key: str = ""                       # Grok (xAI)
+    xai_base_url: str = "https://api.x.ai/v1"
 
     # RAG
     chroma_dir: str = "./.chroma"

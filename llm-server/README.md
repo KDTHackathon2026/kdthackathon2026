@@ -35,15 +35,34 @@ curl http://localhost:8400/health
 
 ## 실제 LLM 연결 (모델 확정 시)
 
-`.env`에서:
+`.env`에서 공급자 하나를 고르면 된다. 코드 수정은 불필요하다.
 
 ```bash
-LLM_PROVIDER=anthropic        # 또는 openai
-ANTHROPIC_API_KEY=sk-...
-LLM_MODEL=<확정된 모델명>
+# Anthropic Claude
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+LLM_MODEL=claude-haiku-4-5     # 빠름 / claude-sonnet-5 등 정밀 모델도 가능
+
+# xAI Grok
+LLM_PROVIDER=grok
+XAI_API_KEY=xai-...
+LLM_MODEL=grok-4.6             # grok-4.5 / grok-4.3 …
+
+# OpenAI
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+LLM_MODEL=<모델명>
 ```
 
-그리고 `pip install anthropic` (또는 `openai`). 코드 수정 불필요.
+| 공급자 | 추가 설치 | 비고 |
+| --- | --- | --- |
+| `mock` | — | 기본값. API 키 없이 전체 파이프라인 동작 |
+| `anthropic` | `pip install anthropic` | requirements.txt에 포함됨 |
+| `grok` | 없음 | httpx로 직접 호출 (xAI는 OpenAI 호환 API) |
+| `openai` | `pip install openai` | requirements.txt에서 주석 해제 필요 |
+
+공통 옵션: `LLM_MAX_TOKENS`(기본 400, 출력 상한 — 지연에 직결).
+Grok의 엔드포인트를 바꿔야 하면 `XAI_BASE_URL`(기본 `https://api.x.ai/v1`).
 
 ## 테스트
 
