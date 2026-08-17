@@ -19,12 +19,12 @@ class OpenAIProvider:
             raise RuntimeError("LLM_MODEL이 설정되지 않았습니다 (모델 확정 후 기입)")
         self._client = AsyncOpenAI(api_key=api_key)
         self.model = model
-        self.max_tokens = max_tokens
+        self._max_tokens = max_tokens
 
     async def complete_json(self, system: str, user: str) -> str:
         resp = await self._client.chat.completions.create(
             model=self.model,
-            max_tokens=self.max_tokens,
+            max_tokens=self._max_tokens,
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": system},
