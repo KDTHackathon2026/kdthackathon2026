@@ -42,9 +42,26 @@ def test_request_shape_and_response_parsing():
     assert body["max_completion_tokens"] == 400
     assert "max_tokens" not in body
     assert body["response_format"] == {"type": "json_object"}
+    # Grok 4.x는 추론을 끌 수 없어 기본 high면 실시간에 못 쓴다 — low를 보내야 한다
+    assert body["reasoning_effort"] == "low"
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][0]["content"] == "시스템 지시"
     assert body["messages"][1]["content"] == "통화 전사"
+
+
+def test_reasoning_effort_is_configurable_and_omittable():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.setdefault("bodies", []).append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    asyncio.run(_provider(handler, reasoning_effort="high").complete_json("s", "u"))
+    assert seen["bodies"][-1]["reasoning_effort"] == "high"
+
+    # 빈 값이면 아예 보내지 않는다 (비추론 모델은 이 파라미터를 거부할 수 있음)
+    asyncio.run(_provider(handler, reasoning_effort="").complete_json("s", "u"))
+    assert "reasoning_effort" not in seen["bodies"][-1]
 
 
 def test_custom_base_url():

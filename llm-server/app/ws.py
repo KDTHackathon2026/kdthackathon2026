@@ -1,6 +1,7 @@
 """/ws/session WebSocket 엔드포인트 — 메시지 라우팅."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -19,6 +20,25 @@ from .session import CallSession
 
 logger = logging.getLogger("voiceguard.ws")
 router = APIRouter()
+
+
+async def _record(coro, err_msg: str, *args) -> None:
+    """기록용 코루틴을 취소·예외로부터 보호한 채 실행한다.
+
+    평가 결과는 클라이언트에 먼저 보내고 그 다음 기록한다(보호 동작 우선).
+    이때 클라이언트가 곧바로 연결을 끊으면 핸들러 태스크가 취소되면서 기록이
+    유실될 수 있다 — shield로 감싸 쓰기는 끝까지 진행시킨다.
+    기록 실패는 로그만 남긴다. 저장은 어디까지나 보조 경로다.
+    """
+    if coro is None:
+        return
+    try:
+        await asyncio.shield(asyncio.ensure_future(coro))
+    except asyncio.CancelledError:
+        # 연결이 끊겨 대기만 취소됐다. 쓰기 자체는 백그라운드에서 완료된다.
+        raise
+    except Exception:
+        logger.exception(err_msg, *args)
 
 
 @router.websocket("/ws/session")
@@ -57,13 +77,8 @@ async def ws_session(websocket: WebSocket):
                     )
                     continue
                 session.add(msg)  # 발화는 무응답 누적 (설계문서 4.2)
-                if storage is not None:
-                    try:
-                        await storage.save_utterance(session.session_id, msg)
-                    except Exception:
-                        # 기록 실패가 보호 동작을 막지 않는다
-                        logger.exception("발화 기록 실패 (session=%s seq=%s)",
-                                         session.session_id, msg.seq)
+                await _record(storage.save_utterance(session.session_id, msg) if storage else None,
+                              "발화 기록 실패 (session=%s seq=%s)", session.session_id, msg.seq)
 
             elif isinstance(msg, EvaluateRequest):
                 if session is None:
@@ -77,12 +92,12 @@ async def ws_session(websocket: WebSocket):
                 try:
                     assessment = await assessor.assess(session, msg)
                     await websocket.send_json(assessment.model_dump())
-                    if storage is not None:
-                        try:
-                            await storage.save_assessment(session.session_id, msg.reason, assessment)
-                        except Exception:
-                            logger.exception("평가 기록 실패 (session=%s request_id=%s)",
-                                             session.session_id, msg.request_id)
+                    await _record(
+                        storage.save_assessment(session.session_id, msg.reason, assessment)
+                        if storage else None,
+                        "평가 기록 실패 (session=%s request_id=%s)",
+                        session.session_id, msg.request_id,
+                    )
                 except Exception:
                     # 평가 실패가 클라이언트 보호 동작을 막지 않도록 error로 회복
                     logger.exception("assessment failed (request_id=%s)", msg.request_id)

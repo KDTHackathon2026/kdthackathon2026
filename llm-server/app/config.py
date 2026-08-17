@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     xai_api_key: str = ""                       # Grok (xAI)
     xai_base_url: str = "https://api.x.ai/v1"
+    # Grok 4.x는 추론을 끌 수 없다. 기본 high는 실측 29초로 실시간에 부적합해 low로 둔다.
+    # low | medium | high | xhigh, 빈 값이면 파라미터를 보내지 않음(비추론 모델용)
+    xai_reasoning_effort: str = "low"
 
     # RAG
     chroma_dir: str = "./.chroma"

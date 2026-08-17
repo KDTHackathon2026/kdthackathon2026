@@ -62,7 +62,19 @@ LLM_MODEL=<모델명>
 | `openai` | `pip install openai` | requirements.txt에서 주석 해제 필요 |
 
 공통 옵션: `LLM_MAX_TOKENS`(기본 400, 출력 상한 — 지연에 직결).
-Grok의 엔드포인트를 바꿔야 하면 `XAI_BASE_URL`(기본 `https://api.x.ai/v1`).
+
+### Grok 사용 시 주의
+
+Grok 4.x는 **추론을 끌 수 없다.** 기본 `reasoning_effort=high`로는 실측 29초가 걸려
+실시간 통화에 쓸 수 없으므로, 이 서버는 `XAI_REASONING_EFFORT`를 **`low`로 기본 설정**한다
+(`low|medium|high|xhigh`, 빈 값이면 파라미터를 보내지 않음 — 비추론 모델용).
+
+`low`로도 실측 지연이 **3.0 / 8.9 / 15.1초**로 편차가 크다. 같은 시나리오에서
+`claude-haiku-4-5`는 2.9~4.4초였으므로, 지연이 중요한 데모에는 Claude 쪽이 안정적이다.
+Grok으로 데모하려면 `voiceguard/index.html`의 `EVAL_TIMEOUT_MS`(기본 15초)를
+25~30초로 올려야 응답이 폐기되지 않는다.
+
+엔드포인트를 바꿔야 하면 `XAI_BASE_URL`(기본 `https://api.x.ai/v1`).
 
 ## 테스트
 

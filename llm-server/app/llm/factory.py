@@ -28,5 +28,6 @@ def create_provider(settings: Settings) -> LLMProvider:
         return GrokProvider(
             settings.xai_api_key, settings.llm_model, settings.llm_max_tokens,
             base_url=settings.xai_base_url,
+            reasoning_effort=settings.xai_reasoning_effort,
         )
     raise ValueError(f"알 수 없는 LLM_PROVIDER: {settings.llm_provider}")
