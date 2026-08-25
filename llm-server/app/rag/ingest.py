@@ -5,11 +5,17 @@ import re
 from pathlib import Path
 
 from ..config import Settings
-from .store import COLLECTION_CRITERIA, COLLECTION_GUIDELINES, VectorStore
+from .store import (
+    COLLECTION_CRITERIA,
+    COLLECTION_EXCEPTIONS,
+    COLLECTION_GUIDELINES,
+    VectorStore,
+)
 
 _FILES = {
     COLLECTION_CRITERIA: "risk_criteria.md",
     COLLECTION_GUIDELINES: "response_guidelines.md",
+    COLLECTION_EXCEPTIONS: "exception_rules.md",
 }
 
 _LEVEL_TAGS = {"정상": 0, "주의": 1, "경고": 2, "위험": 3}
@@ -38,7 +44,7 @@ def _level_of(title: str, body: str) -> int | None:
 
 
 def ingest_all(settings: Settings, store: VectorStore) -> dict[str, int]:
-    """두 지식문서를 재인제스트하고 컬렉션별 청크 수를 반환."""
+    """지식문서 3종을 재인제스트하고 컬렉션별 청크 수를 반환."""
     counts: dict[str, int] = {}
     kdir = Path(settings.knowledge_dir)
     for coll_name, fname in _FILES.items():

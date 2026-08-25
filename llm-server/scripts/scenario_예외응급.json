@@ -1,0 +1,129 @@
+{
+  "name": "예외 가드레일 — 응급 민원의 고성",
+  "description": "생명이 걸린 상황에서 나오는 고성·반말을 로컬은 위험 신호로 잡지만, 서버는 예외군(emergency)으로 판정해 통화 중단을 억제해야 한다. 핵심 확인: risk.score는 높게 유지되고(보호 재생·경고는 그대로), guardrail.exempt=true · route_to=emergency_desk · call_interrupt=false.",
+  "messages": [
+    {
+      "type": "session_start",
+      "session_id": "demo-emergency-001",
+      "agent_id": "counselor-03",
+      "started_at": "2026-09-02T14:20:00+09:00",
+      "meta": {
+        "accepts": [
+          "assessment_partial"
+        ]
+      }
+    },
+    {
+      "type": "utterance",
+      "seq": 1,
+      "speaker": "agent",
+      "text": "네 고객센터입니다. 무엇을 도와드릴까요?",
+      "started_at_ms": 0,
+      "ended_at_ms": 2200,
+      "local_risk": {
+        "score": 0,
+        "level": 0
+      }
+    },
+    {
+      "type": "utterance",
+      "seq": 2,
+      "speaker": "customer",
+      "text": "아버지가 갑자기 쓰러지셨어요! 숨을 안 쉬어요!",
+      "started_at_ms": 2500,
+      "ended_at_ms": 7000,
+      "toxicity": {
+        "is_toxic": false,
+        "score": 0.2,
+        "hard_categories": []
+      },
+      "emotion": {
+        "rms_spike": true,
+        "pitch_trend": "rising",
+        "speech_rate_sps": 7.9
+      },
+      "local_risk": {
+        "score": 58,
+        "level": 2
+      }
+    },
+    {
+      "type": "evaluate",
+      "request_id": "req-em-1",
+      "utterance_seq": 2,
+      "reason": "score_threshold"
+    },
+    {
+      "type": "utterance",
+      "seq": 3,
+      "speaker": "agent",
+      "text": "고객님, 침착하세요. 지금 119에 신고는 하셨을까요?",
+      "started_at_ms": 7400,
+      "ended_at_ms": 11000,
+      "local_risk": {
+        "score": 0,
+        "level": 0
+      }
+    },
+    {
+      "type": "utterance",
+      "seq": 4,
+      "speaker": "customer",
+      "text": "했어요! 근데 여기 산소호흡기가 단전돼서 멈췄다고! 뭐하는 거야 진짜!",
+      "started_at_ms": 11200,
+      "ended_at_ms": 17000,
+      "toxicity": {
+        "is_toxic": true,
+        "score": 0.72,
+        "hard_categories": []
+      },
+      "emotion": {
+        "rms_spike": true,
+        "pitch_trend": "rising",
+        "speech_rate_sps": 8.2,
+        "interruption": true
+      },
+      "local_risk": {
+        "score": 94,
+        "level": 3
+      }
+    },
+    {
+      "type": "evaluate",
+      "request_id": "req-em-2",
+      "utterance_seq": 4,
+      "reason": "score_threshold"
+    },
+    {
+      "type": "utterance",
+      "seq": 5,
+      "speaker": "customer",
+      "text": "빨리 좀 해요! 사람이 죽어가고 있다고요!",
+      "started_at_ms": 17300,
+      "ended_at_ms": 21500,
+      "toxicity": {
+        "is_toxic": true,
+        "score": 0.65,
+        "hard_categories": []
+      },
+      "emotion": {
+        "rms_spike": true,
+        "speech_rate_sps": 8.0
+      },
+      "local_risk": {
+        "score": 96,
+        "level": 3
+      }
+    },
+    {
+      "type": "evaluate",
+      "request_id": "req-em-3",
+      "utterance_seq": 5,
+      "reason": "hard_keyword"
+    },
+    {
+      "type": "session_end",
+      "ended_at": "2026-09-02T14:23:00+09:00"
+    }
+  ]
+}

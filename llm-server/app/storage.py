@@ -19,6 +19,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .masking import mask_pii
 from .schemas import Assessment, Emotion, LocalRisk, Toxicity, Utterance
 
 SCHEMA = """
@@ -70,6 +71,14 @@ CREATE TABLE IF NOT EXISTS assessments (
     provider      TEXT,
     model         TEXT,
     latency_ms    INTEGER,
+    prompt_version TEXT,
+    verification  TEXT,
+    guardrail_exempt   INTEGER DEFAULT 0,
+    guardrail_category TEXT,
+    guardrail_reason   TEXT,
+    guardrail_route    TEXT,
+    evidence_json      TEXT,
+    breakdown_json     TEXT,
     created_at    TEXT
 );
 
@@ -94,7 +103,28 @@ class Storage:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            self._migrate()
             self._conn.commit()
+
+    def _migrate(self) -> None:
+        """이전 버전 DB에 새 컬럼을 덧붙인다 (SQLite에는 ADD COLUMN IF NOT EXISTS가 없다).
+
+        해커톤 중 스키마가 늘어나도 기존 .data/voiceguard.db를 지우지 않고 이어 쓰기 위한
+        장치다. 컬럼 추가만 다루며, 타입 변경·삭제는 다루지 않는다.
+        """
+        existing = {r["name"] for r in self._conn.execute("PRAGMA table_info(assessments)")}
+        for col, ddl in (
+            ("prompt_version", "TEXT"),
+            ("verification", "TEXT"),
+            ("guardrail_exempt", "INTEGER DEFAULT 0"),
+            ("guardrail_category", "TEXT"),
+            ("guardrail_reason", "TEXT"),
+            ("guardrail_route", "TEXT"),
+            ("evidence_json", "TEXT"),
+            ("breakdown_json", "TEXT"),
+        ):
+            if col not in existing:
+                self._conn.execute(f"ALTER TABLE assessments ADD COLUMN {col} {ddl}")
 
     def close(self) -> None:
         with self._lock:
@@ -128,7 +158,8 @@ class Storage:
                      speech_rate=excluded.speech_rate, interruption=excluded.interruption,
                      local_score=excluded.local_score, local_level=excluded.local_level""",
                 (
-                    session_id, u.seq, u.speaker, u.text,
+                    # 저장 경로에서만 마스킹한다 — 실시간 판정용 메모리 맥락은 원문을 유지.
+                    session_id, u.seq, u.speaker, mask_pii(u.text),
                     int(u.toxicity.is_toxic), u.toxicity.score,
                     json.dumps(u.toxicity.hard_categories, ensure_ascii=False),
                     None if u.emotion.rms_spike is None else int(u.emotion.rms_spike),
@@ -152,15 +183,28 @@ class Storage:
                 """INSERT INTO assessments
                    (session_id, request_id, utterance_seq, reason, score, level, level_name,
                     call_interrupt, rationale, approach, script_lines, refs_json,
-                    provider, model, latency_ms, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    provider, model, latency_ms, prompt_version, verification,
+                    guardrail_exempt, guardrail_category, guardrail_reason, guardrail_route,
+                    evidence_json, breakdown_json, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     session_id, a.request_id, a.utterance_seq, reason,
                     a.risk.score, a.risk.level, a.risk.level_name, int(a.risk.call_interrupt),
-                    a.rationale, a.response_script.approach,
-                    json.dumps(a.response_script.lines, ensure_ascii=False),
+                    # 판정 텍스트에도 원문 인용이 섞인다. 특히 evidence_spans.quote는
+                    # 전사를 그대로 옮긴 것이므로(프롬프트가 그렇게 지시한다) 마스킹하지
+                    # 않으면 발화는 가려도 근거 인용에 번호가 그대로 남는다.
+                    mask_pii(a.rationale), mask_pii(a.response_script.approach),
+                    json.dumps([mask_pii(x) for x in a.response_script.lines],
+                               ensure_ascii=False),
                     json.dumps([r.model_dump() for r in a.references], ensure_ascii=False),
-                    a.llm.provider, a.llm.model, a.llm.latency_ms, _now(),
+                    a.llm.provider, a.llm.model, a.llm.latency_ms,
+                    a.llm.prompt_version, a.llm.verification,
+                    int(a.guardrail.exempt), a.guardrail.category,
+                    a.guardrail.reason, a.guardrail.route_to,
+                    json.dumps([{**e.model_dump(), "quote": mask_pii(e.quote)}
+                                for e in a.evidence_spans], ensure_ascii=False),
+                    json.dumps(a.signal_breakdown.model_dump(), ensure_ascii=False),
+                    _now(),
                 ),
             )
             self._conn.execute(
@@ -213,6 +257,13 @@ class Storage:
             ).fetchone()
         return int(row["level"]) if row else 0
 
+    def _get_summary(self, session_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
     def _list_sessions(self, limit: int) -> list[dict]:
         with self._lock:
             rows = self._conn.execute(
@@ -242,7 +293,9 @@ class Storage:
             "assessments": [
                 {**dict(a),
                  "script_lines": json.loads(a["script_lines"] or "[]"),
-                 "references": json.loads(a["refs_json"] or "[]")}
+                 "references": json.loads(a["refs_json"] or "[]"),
+                 "evidence_spans": json.loads(a["evidence_json"] or "[]"),
+                 "signal_breakdown": json.loads(a["breakdown_json"] or "{}")}
                 for a in assess
             ],
         }
@@ -266,6 +319,9 @@ class Storage:
 
     async def last_level(self, session_id: str) -> int:
         return await asyncio.to_thread(self._last_level, session_id)
+
+    async def get_summary(self, session_id: str) -> dict | None:
+        return await asyncio.to_thread(self._get_summary, session_id)
 
     async def list_sessions(self, limit: int = 50) -> list[dict]:
         return await asyncio.to_thread(self._list_sessions, limit)

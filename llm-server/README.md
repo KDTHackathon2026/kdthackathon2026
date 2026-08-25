@@ -4,6 +4,23 @@
 FastAPI + WebSocket + ChromaDB(RAG). 설계 근거와 메시지 계약은
 [`docs/llm-server-설계문서.md`](docs/llm-server-설계문서.md) 참고.
 
+**v2(본선 강화)에서 늘어난 것** — 상세는
+[`docs/v2-프로토콜-변경사항.md`](docs/v2-프로토콜-변경사항.md).
+v1 클라이언트는 코드 수정 없이 그대로 동작한다.
+
+| | |
+| --- | --- |
+| 예외 가드레일 | 응급·취약계층·정당한 항의를 판정해 통화 중단만 억제 (`assessment.guardrail`) |
+| 판단 근거 시각화 | 어느 발화가 판단에 기여했는지 (`evidence_spans`·`signal_breakdown`) |
+| 점수 선송신 | 스크립트를 기다리지 않고 대시보드를 먼저 갱신 (`assessment_partial`, 옵트인) |
+| 관리자 실시간 채널 | 위험 통화를 관리자 화면에 자동 push (`/ws/admin`) |
+| 증거 패키지 | 타임라인·근거·법령·무결성 해시 (`GET /evidence/{id}[.html]`) |
+| 장애 격리 | 타임아웃·재시도·서킷 브레이커 + mock 자동 강등 |
+| 고위험 자기검증 | 75점 이상일 때만 2차 확인으로 오탐 억제 |
+| 평가 중복 억제 | 세션당 평가 1건, 우선순위로 정리 (`error(superseded)`) |
+| 판정 품질 평가셋 | 오탐·미탐을 숫자로 (`eval/`) |
+| 관측성 | p50/p95 지연·단계 분포 (`GET /metrics`) |
+
 ## 빠른 시작 (API 키 불필요)
 
 ```bash
@@ -14,7 +31,7 @@ cp .env.example .env          # 기본 LLM_PROVIDER=mock
 uvicorn app.main:app --reload --port 8400
 ```
 
-- 기동 시 `knowledge/` 지식문서 2종이 자동으로 ChromaDB에 인제스트된다.
+- 기동 시 `knowledge/` 지식문서 **3종**(판단 기준·대응 매뉴얼·예외 가드레일)이 자동 인제스트된다.
 - `GET http://localhost:8400/health` 로 상태 확인.
 - WebSocket: `ws://localhost:8400/ws/session` — 메시지 계약은 설계문서 4절.
 
@@ -101,23 +118,70 @@ pytest tests/ -v
 
 mock 공급자로 WebSocket 왕복(세션 시작 → 발화 누적 → 평가 요청 → assessment 수신)을 검증한다.
 
-### 시나리오 기능 테스트 (서버 기동 상태에서)
+### 시나리오 재생 / 리허설 (서버 기동 상태에서)
 
 ```bash
-python scripts/test_client.py scripts/scenario_정상통화.json
-python scripts/test_client.py scripts/scenario_악성통화.json
+python scripts/test_client.py --all              # 시나리오 4종 순차 재생 = 리허설 1회
+python scripts/test_client.py --all --realtime   # 발화 간격을 실제 속도로 (시연용)
+python scripts/test_client.py scripts/scenario_예외응급.json
 ```
 
-시나리오 JSON의 메시지(발화·트리거)를 순서대로 재생하고 assessment 응답을 출력한다.
-악성 시나리오는 트리거 3종(periodic → score_threshold → hard_keyword)이 순서대로 발생하며,
-마지막 평가에서 전화중단 플래그(`call_interrupt=true`)까지 확인된다. `test_client.py`는
-러스트 클라이언트가 구현할 왕복 흐름의 레퍼런스도 겸한다. 메시지 형식은
-`docs/메시지정의서.md` 참고.
+| 시나리오 | 확인 사항 |
+| --- | --- |
+| `scenario_정상통화.json` | 평상 응대 — 단계가 올라가지 않는다 |
+| `scenario_악성통화.json` | periodic → score_threshold → hard_keyword 격상, 마지막에 `call_interrupt=true` |
+| `scenario_예외응급.json` | **100점 위험이지만 `call_interrupt=false`** — 예외 가드레일의 시연 장면 |
+| `scenario_정당한항의.json` | 거친 표현이지만 경고 이상으로 올라가지 않는다 (오탐 방어) |
+
+`test_client.py`는 러스트 클라이언트가 구현할 왕복 흐름의 레퍼런스도 겸한다.
+클라이언트에 문제가 생겨도 이 도구로 서버 동작을 단독 시연할 수 있다.
+메시지 형식은 `docs/메시지정의서.md`와 `docs/v2-프로토콜-변경사항.md` 참고.
+
+### 판정 품질 평가 (오탐·미탐 측정)
+
+```bash
+python eval/run.py                  # 전체 70건
+python eval/run.py --save --compare # 결과 저장 + 직전 결과와 대조
+```
+
+미탐률·오탐률·정당한 항의 오탐률·가드레일 검출률·p50/p95 지연을 산출한다.
+자세한 내용과 라벨링 원칙은 [`eval/README.md`](eval/README.md).
+
+> **발표에 쓸 숫자는 반드시 실제 공급자로 측정할 것.** mock은 키워드 매칭이라
+> 판단 품질을 대표하지 못한다.
 
 ## 지식문서(RAG) 교체
 
-`knowledge/risk_criteria.md`(위험도 판단 기준), `knowledge/response_guidelines.md`(단계별 대응
-매뉴얼)는 초안이다. 실제 자료로 교체 후 서버 재기동 또는 `POST /rag/reindex` 호출.
+| 파일 | 컬렉션 | 역할 |
+| --- | --- | --- |
+| `knowledge/risk_criteria.md` | `risk_criteria` | 위험도 판단 기준 |
+| `knowledge/response_guidelines.md` | `response_guidelines` | 단계별 대응 매뉴얼 |
+| `knowledge/exception_rules.md` | `exception_rules` | 예외 가드레일 판정 기준 |
+
+셋 다 초안이다. 실제 자료로 교체 후 서버 재기동 또는 `POST /rag/reindex` 호출.
+섹션 제목에 단계명(정상/주의/경고/위험)을 넣으면 단계 태그가 자동으로 붙는다.
+
+교체 후보 (공개 자료):
+[산업안전보건법 제41조](https://www.law.go.kr/LSW//lsLawLinkInfo.do?lsJoLnkSeq=1000996836&lsId=001766&chrClsCd=010202&print=print) ·
+[국민권익위 특별민원 대응 매뉴얼](https://www.data.go.kr/data/15048652/fileData.do) ·
+[행안부 악성민원 대응 공무원 보호 현장 조치](https://mois.go.kr/cmm/fms/FileDown.do?atchFileId=FILE_00134659vRkm6fL&fileSn=1)
+
+지식문서를 바꾸면 `eval/run.py`로 전후를 비교해 개선 폭을 확인할 것.
+
+## 운영 파라미터
+
+| 환경변수 | 기본값 | 효과 |
+| --- | --- | --- |
+| `LLM_TIMEOUT_SEC` | 8.0 | LLM 호출 타임아웃 (클라이언트 권장 대기 10초보다 안쪽) |
+| `LLM_RETRIES` | 1 | 타임아웃·오류 시 재시도 횟수 |
+| `LLM_FAILURE_THRESHOLD` | 3 | 연속 실패 이 횟수부터 mock으로 강등 |
+| `LLM_RECOVERY_SEC` | 60 | 강등 유지 시간. 이후 1회 재시도로 자동 복구 |
+| `VERIFY_THRESHOLD` | 75 | 이 점수 이상일 때만 자기검증 2차 호출. 0이면 비활성 |
+| `PARTIAL_ASSESSMENT` | true | `assessment_partial` 지원 여부 (클라이언트가 요청해야 실제 송신) |
+| `SINGLE_FLIGHT_EVALUATION` | true | 세션당 평가 1건 제한 |
+| `CALL_INTERRUPT_THRESHOLD` | 90 | 전화중단 자동 개시 문턱 |
+| `RAG_TOP_K` | 2 | 컬렉션당 검색 청크 수 — 근거 풍부함 ↔ 지연 |
+| `CONTEXT_WINDOW_UTTERANCES` | 30 | 평가에 싣는 최근 발화 수 |
 
 ## 클라이언트와 공유하는 값
 
