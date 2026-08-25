@@ -22,6 +22,9 @@ class CallSession:
     agent_id: str = ""
     prev_level: int = 0  # 서버 판정 히스테리시스용
     max_utterances: int = 500
+    # 클라이언트가 받겠다고 선언한 선택적 메시지 타입 (session_start.meta.accepts).
+    # 선언하지 않은 클라이언트에는 새 타입을 보내지 않는다 — 전방 호환의 실질적 보장.
+    accepts: set = field(default_factory=set)
     last_seen: float = field(default_factory=time.monotonic)
     _utts: dict[int, Utterance] = field(default_factory=dict)
 
@@ -82,18 +85,20 @@ class SessionRegistry:
         self._ttl = ttl_sec
         self._live: dict[str, CallSession] = {}
 
-    async def open(self, session_id: str, agent_id: str, started_at: str = "") -> tuple[CallSession, int]:
+    async def open(self, session_id: str, agent_id: str, started_at: str = "",
+                   accepts: set | None = None) -> tuple[CallSession, int]:
         """세션을 얻는다. 반환값의 두 번째는 '복원된 발화 수'(0이면 새 세션)."""
         sess = self._live.get(session_id)
         if sess is not None:
             sess.touch()
             if agent_id:
                 sess.agent_id = agent_id
+            sess.accepts = set(accepts or ())
             await self._persist_open(session_id, agent_id, started_at)
             return sess, sess.utterance_count
 
         sess = CallSession(session_id=session_id, agent_id=agent_id,
-                           max_utterances=self._max_utts)
+                           max_utterances=self._max_utts, accepts=set(accepts or ()))
         restored = 0
         if self._storage is not None:
             try:

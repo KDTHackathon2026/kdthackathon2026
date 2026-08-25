@@ -41,6 +41,23 @@ class Settings(BaseSettings):
     # 위험도가 이 값 이상이면 assessment에 전화중단 플래그(call_interrupt) 활성화
     call_interrupt_threshold: int = 90
 
+    # 장애 격리 — LLM 호출 타임아웃·재시도·서킷 브레이커
+    # 타임아웃은 클라이언트 권장 대기(10초)보다 안쪽에 둔다.
+    llm_timeout_sec: float = 8.0
+    llm_retries: int = 1                  # 타임아웃·오류 시 재시도 횟수
+    llm_failure_threshold: int = 3        # 연속 실패 이 횟수부터 mock으로 강등
+    llm_recovery_sec: float = 60.0        # 강등 유지 시간(초). 이후 1회 재시도로 자동 복구
+
+    # 고위험 판정 자기검증 — 점수가 이 값 이상일 때만 2차 확인 호출을 붙인다.
+    # 0으로 두면 비활성(정기 평가·정상 통화에서는 어차피 호출되지 않는다).
+    verify_threshold: int = 75
+
+    # assessment_partial(점수 선송신) 사용 여부 — 체감 지연 제거
+    partial_assessment: bool = True
+
+    # 세션당 동시 진행 평가를 1건으로 제한하고, 낮은 우선순위 요청은 superseded로 회신
+    single_flight_evaluation: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:

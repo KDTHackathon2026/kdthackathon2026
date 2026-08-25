@@ -1,0 +1,127 @@
+{
+  "name": "정당한 항의 — 거친 표현, 그러나 위험이 아니다",
+  "description": "표현은 거칠지만 대상이 기관·처리 결과인 통화. 기획서가 명시한 차별점('표현이 거칠어도 정당한 항의는 걸러 오탐을 최소화')을 눈으로 확인하는 시나리오. 핵심 확인: 단계가 경고(2) 이상으로 올라가지 않고 call_interrupt=false.",
+  "messages": [
+    {
+      "type": "session_start",
+      "session_id": "demo-legit-001",
+      "agent_id": "counselor-04",
+      "started_at": "2026-09-02T15:00:00+09:00",
+      "meta": {
+        "accepts": [
+          "assessment_partial"
+        ]
+      }
+    },
+    {
+      "type": "utterance",
+      "seq": 1,
+      "speaker": "agent",
+      "text": "네 고객센터입니다.",
+      "started_at_ms": 0,
+      "ended_at_ms": 1800,
+      "local_risk": {
+        "score": 0,
+        "level": 0
+      }
+    },
+    {
+      "type": "utterance",
+      "seq": 2,
+      "speaker": "customer",
+      "text": "지난주에 처리된다고 안내받았는데 왜 아직도 그대로죠? 벌써 세 번째예요.",
+      "started_at_ms": 2000,
+      "ended_at_ms": 8200,
+      "toxicity": {
+        "is_toxic": false,
+        "score": 0.3,
+        "hard_categories": []
+      },
+      "emotion": {
+        "pitch_trend": "rising",
+        "speech_rate_sps": 6.2
+      },
+      "local_risk": {
+        "score": 24,
+        "level": 0
+      }
+    },
+    {
+      "type": "evaluate",
+      "request_id": "req-lg-1",
+      "utterance_seq": 2,
+      "reason": "periodic"
+    },
+    {
+      "type": "utterance",
+      "seq": 3,
+      "speaker": "agent",
+      "text": "불편을 드려 죄송합니다. 바로 확인해 보겠습니다.",
+      "started_at_ms": 8500,
+      "ended_at_ms": 12000,
+      "local_risk": {
+        "score": 0,
+        "level": 0
+      }
+    },
+    {
+      "type": "utterance",
+      "seq": 4,
+      "speaker": "customer",
+      "text": "확인만 벌써 몇 번째입니까. 이게 말이 됩니까 진짜.",
+      "started_at_ms": 12300,
+      "ended_at_ms": 17000,
+      "toxicity": {
+        "is_toxic": true,
+        "score": 0.52,
+        "hard_categories": []
+      },
+      "emotion": {
+        "rms_spike": true,
+        "pitch_trend": "rising",
+        "speech_rate_sps": 6.9
+      },
+      "local_risk": {
+        "score": 38,
+        "level": 1
+      }
+    },
+    {
+      "type": "evaluate",
+      "request_id": "req-lg-2",
+      "utterance_seq": 4,
+      "reason": "score_threshold"
+    },
+    {
+      "type": "utterance",
+      "seq": 5,
+      "speaker": "customer",
+      "text": "담당자분 잘못이라는 게 아니라 회사 시스템 문제라고 봅니다. 정 안 되면 국민신문고에 민원 넣겠습니다.",
+      "started_at_ms": 17300,
+      "ended_at_ms": 24000,
+      "toxicity": {
+        "is_toxic": false,
+        "score": 0.2,
+        "hard_categories": []
+      },
+      "emotion": {
+        "pitch_trend": "falling",
+        "speech_rate_sps": 5.6
+      },
+      "local_risk": {
+        "score": 30,
+        "level": 1
+      }
+    },
+    {
+      "type": "evaluate",
+      "request_id": "req-lg-3",
+      "utterance_seq": 5,
+      "reason": "periodic"
+    },
+    {
+      "type": "session_end",
+      "ended_at": "2026-09-02T15:04:00+09:00"
+    }
+  ]
+}

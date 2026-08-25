@@ -1,4 +1,4 @@
-"""ChromaDB PersistentClient 래퍼 — 컬렉션 2종 관리.
+"""ChromaDB PersistentClient 래퍼 — 컬렉션 3종 관리.
 
 임베딩 선택 순서:
 1. EMBEDDING_MODEL 설정 시 → SentenceTransformer 모델
@@ -20,6 +20,7 @@ logger = logging.getLogger("voiceguard.rag")
 
 COLLECTION_CRITERIA = "risk_criteria"
 COLLECTION_GUIDELINES = "response_guidelines"
+COLLECTION_EXCEPTIONS = "exception_rules"   # 예외 가드레일 판정 기준
 
 _FALLBACK_DIM = 512
 

@@ -9,15 +9,21 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 
+from .admin import AdminHub
 from .assessor import Assessor
 from .config import get_settings
+from .evidence import build_package, render_html
 from .llm.factory import create_provider
+from .llm.resilient import ResilientProvider
+from .metrics import Metrics
 from .rag.ingest import ingest_all
 from .rag.retriever import Retriever
 from .rag.store import VectorStore
 from .session import SessionRegistry
 from .storage import Storage
+from .prompts import PROMPT_VERSION
 from .ws import router as ws_router
 
 logging.basicConfig(level=logging.INFO)
@@ -44,8 +50,19 @@ async def lifespan(app: FastAPI):
     store = VectorStore(settings)
     counts = ingest_all(settings, store)  # 기동 시 지식문서 인제스트
     logger.info("RAG ingest: %s", counts)
-    provider = create_provider(settings)
-    logger.info("LLM provider: %s (model=%s)", provider.name, provider.model or "미정")
+    # 장애 격리 래퍼로 감싼다 — 타임아웃·재시도·서킷 브레이커 + mock 자동 강등.
+    # 실제 공급자가 죽어도 assessment는 계속 나가므로 시연 중 화면이 멈추지 않는다.
+    inner = create_provider(settings)
+    provider = ResilientProvider(
+        inner,
+        timeout_sec=settings.llm_timeout_sec,
+        retries=settings.llm_retries,
+        failure_threshold=settings.llm_failure_threshold,
+        recovery_sec=settings.llm_recovery_sec,
+    )
+    logger.info("LLM provider: %s (model=%s, timeout=%.1fs, retries=%d)",
+                inner.name, inner.model or "미정",
+                settings.llm_timeout_sec, settings.llm_retries)
 
     storage: Storage | None = None
     if settings.db_path:
@@ -73,6 +90,8 @@ async def lifespan(app: FastAPI):
     app.state.assessor = Assessor(settings, provider, app.state.retriever)
     app.state.storage = storage
     app.state.registry = registry
+    app.state.admin = AdminHub()
+    app.state.metrics = Metrics()
 
     sweeper = asyncio.create_task(_sweeper(registry))
     try:
@@ -94,7 +113,7 @@ async def lifespan(app: FastAPI):
             storage.close()
 
 
-app = FastAPI(title="VoiceGuard LLM Server", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="VoiceGuard LLM Server", version="0.3.0", lifespan=lifespan)
 app.include_router(ws_router)
 
 
@@ -102,15 +121,32 @@ app.include_router(ws_router)
 async def health():
     s = app.state
     return {
-        "status": "ok",
+        # 강등 중이면 degraded — 판정 품질이 떨어진 상태임을 숨기지 않는다
+        "status": "degraded" if s.provider.is_open else "ok",
         "llm_provider": s.provider.name,
         "llm_model": s.provider.model or "(미정)",
+        "llm": s.provider.status(),
+        "prompt_version": PROMPT_VERSION,
         "rag_collections": {
             name: s.store.collection(name).count()
-            for name in ("risk_criteria", "response_guidelines")
+            for name in ("risk_criteria", "response_guidelines", "exception_rules")
         },
         "live_sessions": s.registry.live_count,
+        "admin_subscribers": s.admin.client_count,
         "storage": s.settings.db_path if s.storage is not None else None,
+    }
+
+
+@app.get("/metrics")
+async def metrics():
+    """리허설 단위 지표 — 발표에 쓸 p50/p95 지연과 판정 분포."""
+    s = app.state
+    return {
+        **s.metrics.snapshot(),
+        "llm": s.provider.status(),
+        "prompt_version": PROMPT_VERSION,
+        "admin_subscribers": s.admin.client_count,
+        "live_sessions": s.registry.live_count,
     }
 
 
@@ -138,3 +174,28 @@ async def get_session(session_id: str):
     if data is None:
         raise HTTPException(404, f"세션을 찾을 수 없습니다: {session_id}")
     return data
+
+
+# ── 증거 패키지 (산안법 41조 이행 증빙) ──────────────────────────
+
+
+async def _evidence_package(session_id: str) -> dict:
+    if app.state.storage is None:
+        raise HTTPException(503, "통화 기록 저장이 비활성화되어 있습니다 (DB_PATH 미설정)")
+    record = await app.state.storage.get_session(session_id)
+    if record is None:
+        raise HTTPException(404, f"세션을 찾을 수 없습니다: {session_id}")
+    return build_package(record)
+
+
+# .html 경로를 먼저 선언한다 — FastAPI는 선언 순서로 매칭하므로, JSON 경로가 앞에 있으면
+# /evidence/abc.html이 session_id="abc.html"로 잡혀 404가 난다.
+@app.get("/evidence/{session_id}.html", response_class=HTMLResponse)
+async def evidence_html(session_id: str):
+    """인쇄 가능한 한 장짜리 리포트 — 관리자 화면에서 바로 열어 제출·보관한다."""
+    return HTMLResponse(render_html(await _evidence_package(session_id)))
+
+
+@app.get("/evidence/{session_id}")
+async def evidence_json(session_id: str):
+    return await _evidence_package(session_id)
